@@ -1,0 +1,13 @@
+mytunes bundled font credits
+
+SUIT — SUNN (http://sun.fo/suit)
+https://github.com/sunn-us/SUIT
+SIL Open Font License 1.1: SUIT-OFL.txt
+
+Manrope — The Manrope Project Authors
+https://github.com/sharanda/manrope
+SIL Open Font License 1.1: Manrope-OFL.txt
+
+DM Sans — The DM Sans Project Authors
+https://github.com/googlefonts/dm-fonts
+SIL Open Font License 1.1: DM-Sans-OFL.txt

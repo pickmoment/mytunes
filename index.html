@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111312" />
+    <script>
+      // Restore the palette before the first paint, including on static hosting.
+      try {
+        const theme = localStorage.getItem("mytunes-theme");
+        if (["dark", "light", "cloud-dancer", "aqua-splash"].includes(theme)) {
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = [
+            "light",
+            "cloud-dancer",
+            "aqua-splash",
+          ].includes(theme)
+            ? "light"
+            : "dark";
+        }
+      } catch {}
+      try {
+        const typography = localStorage.getItem("mytunes-typography");
+        if (["default", "modern"].includes(typography)) {
+          document.documentElement.dataset.typography = typography;
+        }
+      } catch {}
+    </script>
+    <meta
+      name="description"
+      content="내 음악을 더 자유롭게. 로컬 파일과 음악 링크를 모으고, 메타데이터와 BPM으로 나만의 플레이리스트를 만들어 보세요."
+    />
+    <title>mytunes — 내 음악, 나만의 흐름</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

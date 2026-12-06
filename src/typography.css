@@ -1,0 +1,192 @@
+@font-face {
+  font-family: "SUIT";
+  src: url("/fonts/SUIT-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Manrope";
+  src: url("/fonts/Manrope-Latin-Variable.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/DM-Sans-Latin-Variable.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+:root {
+  --font-ui: "DM Sans", "SUIT", sans-serif;
+  --font-display: "Manrope", "SUIT", sans-serif;
+  --font-numeric: "DM Sans", "SUIT", sans-serif;
+  font-family: var(--font-ui);
+}
+:root[data-typography="modern"] {
+  --font-ui: "SUIT", sans-serif;
+  --font-display: "Manrope", "SUIT", sans-serif;
+}
+h1,
+.hero h2,
+.section-title h2,
+.dialog h2,
+.queue-heading h2 {
+  font-family: var(--font-display);
+}
+.nav-count,
+.count-pill,
+.stat strong,
+.bpm-value,
+.time-cell,
+.number-cell,
+.progress-control > span,
+.player-bpm,
+.result-summary {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-typography="modern"] h1 {
+  font-weight: 800;
+  letter-spacing: -0.065em;
+}
+:root[data-typography="modern"] .hero h2 {
+  font-weight: 750;
+  letter-spacing: -0.055em;
+}
+:root[data-typography="modern"]
+  :is(.section-title h2, .dialog h2, .queue-heading h2) {
+  font-weight: 750;
+  letter-spacing: -0.045em;
+}
+:root[data-typography="modern"] :is(.track-name > strong, .card-name > strong) {
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+:root[data-typography="modern"] .eyebrow {
+  font-family: "Manrope", "SUIT", sans-serif;
+  font-weight: 750;
+  letter-spacing: 0.2em;
+}
+.appearance-tabs {
+  margin-bottom: 20px;
+}
+[role="tabpanel"][hidden] {
+  display: none;
+}
+.appearance-tabs + [role="tabpanel"] .theme-options {
+  margin-top: 0;
+}
+.font-options {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 12px;
+}
+.font-option {
+  cursor: pointer;
+  display: block;
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 15px 17px;
+  background: var(--surface);
+}
+.font-option:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.font-option.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+.font-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.font-option-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.font-option-heading > strong {
+  color: var(--text);
+  font-family: "SUIT", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+}
+.font-option-heading > span:nth-child(2) {
+  color: var(--muted);
+  font-size: 8px;
+  letter-spacing: 0.2px;
+}
+.font-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 16px 0 12px;
+  color: var(--text);
+  line-height: 1.25;
+}
+.font-preview > span:first-child {
+  font-size: 21px;
+  letter-spacing: -0.04em;
+}
+.font-preview > span:last-child {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.font-preview-default {
+  font-family: "DM Sans", "SUIT", sans-serif;
+  font-weight: 500;
+}
+.font-preview-modern {
+  font-family: "Manrope", "SUIT", sans-serif;
+  font-weight: 750;
+}
+.font-preview-modern > span:first-child {
+  letter-spacing: -0.075em;
+}
+.font-preview-modern > span:last-child {
+  font-size: 11px;
+  letter-spacing: -0.04em;
+}
+.font-option > p {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.8;
+}
+.font-option > small {
+  display: block;
+  color: var(--muted);
+  font-family: "SUIT", sans-serif;
+  font-size: 8px;
+  margin-top: 3px;
+}
+.font-readability-note {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.8;
+  margin-top: 8px;
+}
+@media (max-width: 640px) {
+  .font-option {
+    padding: 14px;
+  }
+  .font-preview {
+    gap: 8px;
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+  .font-preview > span:first-child {
+    font-size: 20px;
+  }
+  .font-preview > span:last-child {
+    font-size: 11px;
+  }
+}

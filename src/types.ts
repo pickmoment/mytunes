@@ -1,0 +1,70 @@
+export interface Track {
+  id: string;
+  title: string;
+  fileName?: string;
+  initialInfo?: InitialTrackInfo;
+  artist: string;
+  album: string;
+  genre: string;
+  tags?: string[];
+  year?: number;
+  bpm?: number;
+  bpmSource?: "tag" | "analysis" | "manual";
+  bpmRepairPending?: boolean;
+  duration: number;
+  source: "local" | "url" | "demo";
+  url?: string;
+  blob?: Blob;
+  artwork?: string;
+  format: string;
+  size: number;
+  favorite: boolean;
+  addedAt: number;
+  playCount?: number;
+  playCountResetAt?: number;
+  lastPlayedAt?: number;
+  recentRemovedAt?: number;
+  lyrics?: EmbeddedLyrics;
+  lyricsVersion?: number;
+  lyricsStatus?: "found" | "none" | "unavailable";
+  analysis: "pending" | "done" | "unavailable";
+  note?: string;
+}
+export type InitialTrackInfo = Pick<
+  Track,
+  | "title"
+  | "artist"
+  | "album"
+  | "genre"
+  | "year"
+  | "bpm"
+  | "bpmSource"
+  | "analysis"
+  | "note"
+>;
+export interface LyricLine {
+  time: number;
+  text: string;
+}
+export interface EmbeddedLyrics {
+  text: string;
+  lines: LyricLine[];
+  language?: string;
+}
+export interface Playlist {
+  id: string;
+  name: string;
+  trackIds: string[];
+  order?: number;
+}
+export interface Filters {
+  query: string;
+  genre: string;
+  source: string;
+  minBpm: string;
+  maxBpm: string;
+  unknownBpm: boolean;
+  tags: string[];
+}
+export type Sort =
+  "added" | "title" | "artist" | "bpm" | "duration" | "plays" | "played";

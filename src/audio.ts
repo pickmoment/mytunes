@@ -1,0 +1,193 @@
+import { parseBlob } from "music-metadata";
+import type { Track } from "./types";
+import { clearInvalidBpm, isPlausibleBpm } from "./bpm-policy";
+import { extractEmbeddedLyrics, LYRICS_VERSION } from "./lyrics";
+import { captureTrackInfo } from "./track-info";
+const toBase64 = (bytes: Uint8Array) => {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+};
+export async function readTrack(
+  blob: Blob,
+  name: string,
+  source: Track["source"],
+  url?: string,
+): Promise<Track> {
+  const track: Track = {
+    id: crypto.randomUUID(),
+    title: name.replace(/\.[^.]+$/, "") || "제목 없는 트랙",
+    fileName: name,
+    artist: "알 수 없는 아티스트",
+    album: "",
+    genre: "",
+    duration: 0,
+    source,
+    url,
+    blob: source === "local" ? blob : undefined,
+    format: name.split(".").pop()?.toUpperCase().slice(0, 8) || "AUDIO",
+    size: blob.size,
+    favorite: false,
+    addedAt: Date.now(),
+    analysis: "pending",
+  };
+  try {
+    const { common, format, native } = await parseBlob(blob, {
+      duration: true,
+    });
+    track.title = common.title || track.title;
+    track.artist = common.artist || track.artist;
+    track.album = common.album || "";
+    track.genre = common.genre?.[0] || "";
+    track.year = common.year;
+    track.lyrics = extractEmbeddedLyrics(common.lyrics, native);
+    track.lyricsVersion = LYRICS_VERSION;
+    track.lyricsStatus = track.lyrics ? "found" : "none";
+    track.duration = format.duration || 0;
+    track.format = (
+      name.match(
+        /\.(mp3|m4a|mp4|flac|wav|ogg|oga|opus|aac|aif|aiff|webm)$/i,
+      )?.[1] ||
+      format.container ||
+      format.codec ||
+      "AUDIO"
+    )
+      .split("/")[0]
+      .toUpperCase()
+      .slice(0, 12);
+    if (common.bpm !== undefined) {
+      track.bpm = isPlausibleBpm(common.bpm)
+        ? Math.round(common.bpm)
+        : common.bpm;
+      track.bpmSource = "tag";
+    }
+    const picture = common.picture?.[0];
+    if (
+      picture &&
+      picture.data.length < 3_000_000 &&
+      /^image\/(jpeg|png|webp|gif)$/i.test(picture.format)
+    )
+      track.artwork = `data:${picture.format};base64,${toBase64(picture.data)}`;
+  } catch {
+    track.note =
+      "일부 태그를 읽지 못했습니다. 트랙 정보에서 직접 편집할 수 있어요.";
+  }
+  const cleaned = clearInvalidBpm(track);
+  return { ...cleaned, initialInfo: captureTrackInfo(cleaned) };
+}
+export async function readInitialTrackInfo(track: Track) {
+  if (track.initialInfo && track.initialInfo.analysis !== "pending")
+    return track.initialInfo;
+  const blob =
+    track.blob ?? (track.url ? await fetchAudio(track.url) : undefined);
+  if (!blob) throw new Error("원본 음악 파일을 찾을 수 없습니다.");
+  let name = track.fileName || (blob instanceof File ? blob.name : "");
+  if (!name && track.url) {
+    try {
+      name = decodeURIComponent(
+        new URL(track.url).pathname.split("/").pop() || "",
+      );
+    } catch {}
+  }
+  const original = await readTrack(
+    blob,
+    name || `${track.title}.${track.format.toLowerCase()}`,
+    track.source,
+    track.url,
+  );
+  if (!original.lyricsStatus)
+    throw new Error("원본 파일의 정보를 읽지 못했습니다.");
+  if (!original.bpm) {
+    try {
+      const info = await analyzeAudio(blob);
+      original.bpm = info.bpm;
+      original.bpmSource = info.bpm ? "analysis" : undefined;
+      original.analysis = "done";
+    } catch {
+      original.analysis = "unavailable";
+    }
+  } else original.analysis = "done";
+  return captureTrackInfo(original);
+}
+export async function readEmbeddedLyrics(blob: Blob) {
+  const metadata = await parseBlob(blob, { duration: false, skipCovers: true });
+  return extractEmbeddedLyrics(metadata.common.lyrics, metadata.native);
+}
+export async function analyzeAudio(
+  blob: Blob,
+): Promise<{ bpm?: number; duration: number }> {
+  if (blob.size > 100 * 1024 * 1024)
+    throw new Error("100MB를 초과해 자동 BPM 분석을 건너뛰었습니다.");
+  const context = new AudioContext();
+  try {
+    const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+    const length = Math.min(buffer.duration, 120);
+    const offline = new OfflineAudioContext(
+      1,
+      Math.ceil(length * 11025),
+      11025,
+    );
+    const input = offline.createBufferSource();
+    input.buffer = buffer;
+    const lowpass = offline.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 180;
+    input.connect(lowpass);
+    lowpass.connect(offline.destination);
+    input.start(0, Math.min(10, Math.max(0, buffer.duration - length)));
+    const rendered = await offline.startRendering();
+    const samples = rendered.getChannelData(0).slice();
+    const bpm = await new Promise<number | undefined>((resolve, reject) => {
+      const worker = new Worker(new URL("./bpm.worker.ts", import.meta.url), {
+        type: "module",
+      });
+      const timeout = setTimeout(() => {
+        worker.terminate();
+        reject(new Error("BPM 분석 시간 초과"));
+      }, 30000);
+      worker.onmessage = (e) => {
+        clearTimeout(timeout);
+        worker.terminate();
+        resolve(e.data);
+      };
+      worker.onerror = () => {
+        clearTimeout(timeout);
+        worker.terminate();
+        reject(new Error("BPM 분석 실패"));
+      };
+      worker.postMessage({ samples, sampleRate: rendered.sampleRate }, [
+        samples.buffer,
+      ]);
+    });
+    return { bpm, duration: buffer.duration };
+  } finally {
+    await context.close();
+  }
+}
+export async function fetchAudio(url: string): Promise<Blob> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const type = response.headers.get("content-type") || "";
+  if (type.includes("text/") || type.includes("application/json"))
+    throw new Error("음악 파일이 아닌 웹 페이지 주소입니다.");
+  if (Number(response.headers.get("content-length")) > 100 * 1024 * 1024)
+    throw new Error("100MB를 초과하는 링크는 재생만 지원합니다.");
+  const reader = response.body?.getReader();
+  if (!reader) return response.blob();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 100 * 1024 * 1024)
+        throw new Error("100MB를 초과하는 링크는 재생만 지원합니다.");
+      chunks.push(new Uint8Array(value));
+    }
+  } catch (error) {
+    await reader.cancel();
+    throw error;
+  }
+  return new Blob(chunks, { type });
+}
