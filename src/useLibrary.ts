@@ -114,15 +114,15 @@ export function useLibrary(notify: (message: string) => void) {
     }
   }
   async function updateTags(ids: string[], tags: string[], action: "add" | "remove") {
+    const saved = await storage.updateTags(ids, tags, action);
+    const byId = new Map(saved.map((track) => [track.id, track.tags]));
     let count = 0;
-    for (const id of ids) {
-      const saved = await storage.updateTags(id, tags, action);
-      if (!saved || !tracksRef.current.some((track) => track.id === id)) continue;
-      replaceTracks(tracksRef.current.map((track) =>
-        track.id === id ? { ...track, tags: saved.tags } : track,
-      ));
+    const next = tracksRef.current.map((track) => {
+      if (!byId.has(track.id)) return track;
       count++;
-    }
+      return { ...track, tags: byId.get(track.id) };
+    });
+    if (count) replaceTracks(next);
     return count;
   }
   async function deleteTrack(id: string) {

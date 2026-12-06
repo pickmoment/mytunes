@@ -46,14 +46,13 @@ it("preserves live metadata and reset counts when older history is applied", asy
   expect(library.tracks[0]).toMatchObject({ title: "New title", playCount: 0, playCountResetAt: 20, favorite: true });
   expect(library.tracksRef.current).toBe(library.tracks);
 });
-it("keeps completed tag edits and releases history locks after a failure", async () => {
+it("keeps tags unchanged on a failed batch and releases history locks after a failure", async () => {
   vi.mocked(storage.updateTags)
-    .mockResolvedValueOnce({ ...song, tags: ["Drive"] })
     .mockRejectedValueOnce(new Error("quota"));
   await act(async () => {
     await expect(library.updateTags(["one", "two"], ["Drive"], "add")).rejects.toThrow("quota");
   });
-  expect(library.tracksById.get("one")?.tags).toEqual(["Drive"]);
+  expect(library.tracksById.get("one")?.tags).toBeUndefined();
   expect(library.tracksById.get("two")?.tags).toBeUndefined();
   vi.mocked(storage.resetPlayCounts).mockRejectedValueOnce(new Error("quota"));
   await act(async () => { expect(await library.manageListeningHistory("reset", ["one"])).toBe(false); });
@@ -61,4 +60,20 @@ it("keeps completed tag edits and releases history locks after a failure", async
   vi.mocked(storage.resetPlayCounts).mockResolvedValueOnce([{ id: "one", playCount: 0, playCountResetAt: 30 }]);
   await act(async () => { expect(await library.manageListeningHistory("reset", ["one"])).toBe(true); });
   expect(library.tracksById.get("one")?.playCount).toBe(0);
+});
+
+it("applies a tag batch without overwriting newer metadata or restoring deleted songs", async () => {
+  let finish!: (value: Pick<Track, "id" | "tags">[]) => void;
+  let pending!: Promise<number>;
+  vi.mocked(storage.updateTags).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  await act(async () => { pending = library.updateTags(["one", "two"], ["Drive"], "add"); });
+  await act(async () => {
+    library.replaceTracks([{ ...song, title: "Edited", playCount: 8 }]);
+  });
+  await act(async () => {
+    finish([{ id: "one", tags: ["Drive"] }, { id: "two", tags: ["Drive"] }]);
+    expect(await pending).toBe(1);
+  });
+  expect(library.tracks).toEqual([{ ...song, title: "Edited", playCount: 8, tags: ["Drive"] }]);
+  expect(storage.updateTags).toHaveBeenCalledOnce();
 });

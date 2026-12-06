@@ -4,6 +4,7 @@ import { getPlayCount } from "./library";
 import { changeTags } from "./tags";
 import { enforceRecentLimit } from "./listening-history";
 import { clearInvalidBpm } from "./bpm-policy";
+import { AppError } from "./app-errors";
 import {
   applyAnalysis,
   type AnalysisResult,
@@ -198,7 +199,9 @@ async function changePlaylist(
       tx.onerror = () => reject(transactionError(tx));
       tx.onabort = () =>
         reject(
-          missing ? new Error("플레이리스트를 찾을 수 없습니다.") : tx.error,
+          missing
+            ? new AppError("playlist-not-found", "플레이리스트를 찾을 수 없습니다.")
+            : transactionError(tx),
         );
     },
   );
@@ -221,6 +224,30 @@ async function updateTrack(
       result = change(previous);
       store.put(splitTrack(result).metadata);
     };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+}
+// Update selected metadata in one transaction: either every tag edit commits or none do.
+async function updateTags(ids: string[], tags: string[], action: "add" | "remove") {
+  const uniqueIds = [...new Set(ids)];
+  if (!uniqueIds.length) return [];
+  const db = await database();
+  return new Promise<Pick<Track, "id" | "tags">[]>((resolve, reject) => {
+    const tx = db.transaction("tracks", "readwrite");
+    const store = tx.objectStore("tracks");
+    const result: Pick<Track, "id" | "tags">[] = [];
+    for (const id of uniqueIds) {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        const previous = request.result as Track | undefined;
+        if (!previous) return;
+        const nextTags = changeTags(previous.tags, tags, action);
+        store.put({ ...previous, tags: nextTags });
+        result.push({ id, tags: nextTags });
+      };
+    }
     tx.oncomplete = () => resolve(result);
     tx.onerror = () => reject(transactionError(tx));
     tx.onabort = () => reject(transactionError(tx));
@@ -334,11 +361,7 @@ export const storage = {
       ),
     );
   },
-  updateTags: (id: string, tags: string[], action: "add" | "remove") =>
-    updateTrack(id, (previous) => ({
-      ...previous,
-      tags: changeTags(previous.tags, tags, action),
-    })),
+  updateTags,
   savePlaylist: (playlist: Playlist) =>
     write("playlists", (s) => s.put(playlist)),
   deleteTrack,

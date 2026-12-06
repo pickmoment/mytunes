@@ -1,4 +1,4 @@
-import { IDBFactory, IDBDatabase } from "fake-indexeddb";
+import { IDBFactory, IDBDatabase, IDBObjectStore } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "./types";
 
@@ -235,5 +235,62 @@ describe("separate file and history stores", () => {
     const [played] = await storage.tracks();
     expect(played.playCount).toBe(1);
     expect(played.recentRemovedAt).toBeUndefined();
+  });
+});
+
+describe("batch tag transactions", () => {
+  it("deduplicates IDs, skips deleted songs and uses one metadata transaction", async () => {
+    await storage.addTrack({ ...song("one"), tags: ["Walk"] });
+    await storage.addTrack(song("two"));
+    const spy = vi.spyOn(IDBDatabase.prototype, "transaction");
+    try {
+      expect(await storage.updateTags(["one", "two", "one", "deleted"], ["Drive"], "add")).toEqual([
+        { id: "one", tags: ["Walk", "Drive"] },
+        { id: "two", tags: ["Drive"] },
+      ]);
+      expect(spy.mock.calls.map((args) => args[0])).toEqual(["tracks"]);
+    } finally {
+      spy.mockRestore();
+    }
+    await storage.updateTags(["one", "two"], ["Drive"], "remove");
+    expect((await storage.tracks()).map((track) => track.tags)).toEqual([["Walk"], []]);
+  });
+
+  it("rolls back every tag edit when the batch transaction aborts", async () => {
+    await storage.addTrack(song("one"));
+    await storage.addTrack(song("two"));
+    const put = IDBObjectStore.prototype.put;
+    let writes = 0;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value, key) {
+      const request = put.call(this, value, key);
+      if (this.name === "tracks" && ++writes === 2) this.transaction.abort();
+      return request;
+    });
+    try {
+      await expect(storage.updateTags(["one", "two"], ["Drive"], "add")).rejects.toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await storage.tracks()).map((track) => track.tags)).toEqual([undefined, undefined]);
+  });
+
+  it("retains independent metadata and history changes while a batch runs", async () => {
+    await storage.addTrack(song());
+    await Promise.all([
+      storage.patchTrack("song", { title: "Edited" }),
+      storage.updateTags(["song"], ["Drive"], "add"),
+      storage.toggleFavorite("song"),
+      storage.recordPlay("song"),
+    ]);
+    expect((await storage.tracks())[0]).toMatchObject({
+      title: "Edited", tags: ["Drive"], favorite: true, playCount: 1,
+    });
+    expect(await (await storage.blob("song"))?.text()).toBe("original audio");
+  });
+});
+
+it("identifies a missing playlist with a stable code", async () => {
+  await expect(storage.addToPlaylist("deleted", ["song"])).rejects.toMatchObject({
+    code: "playlist-not-found",
   });
 });

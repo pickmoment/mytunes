@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { parseBlob } = vi.hoisted(() => ({ parseBlob: vi.fn() }));
 vi.mock("music-metadata", () => ({ parseBlob }));
-import { readTrack } from "./audio";
+import { analyzeAudio, fetchAudio, readTrack } from "./audio";
 
 beforeEach(() => vi.resetAllMocks());
+afterEach(() => vi.unstubAllGlobals());
 describe("BPM tag import", () => {
   it.each([19200, 0, -108, Infinity, NaN, 39.9, 240.1])(
     "routes an invalid %s BPM tag to audio analysis",
@@ -26,5 +27,34 @@ describe("BPM tag import", () => {
     expect(result.bpm).toBe(192);
     expect(result.bpmSource).toBe("tag");
     expect(result.bpmRepairPending).not.toBe(true);
+  });
+});
+
+describe("audio error codes", () => {
+  it("identifies a web page response without parsing display text", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html></html>", {
+      headers: { "content-type": "text/html" },
+    })));
+    await expect(fetchAudio("https://example.com/page")).rejects.toMatchObject({ code: "not-audio" });
+  });
+  it("rejects oversized analysis before creating an audio context", async () => {
+    const blob = { size: 100 * 1024 * 1024 + 1 } as Blob;
+    await expect(analyzeAudio(blob)).rejects.toMatchObject({ code: "audio-too-large" });
+  });
+  it("identifies oversized URL responses from content-length", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", {
+      headers: { "content-type": "audio/mpeg", "content-length": String(100 * 1024 * 1024 + 1) },
+    })));
+    await expect(fetchAudio("https://example.com/large.mp3")).rejects.toMatchObject({ code: "audio-too-large" });
+  });
+  it("cancels an oversized stream even when content-length is unavailable", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const reader = { read: vi.fn().mockResolvedValue({ done: false, value: { byteLength: 100 * 1024 * 1024 + 1 } }), cancel };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true, headers: new Headers({ "content-type": "audio/mpeg" }),
+      body: { getReader: () => reader },
+    }));
+    await expect(fetchAudio("https://example.com/large.mp3")).rejects.toMatchObject({ code: "audio-too-large" });
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });

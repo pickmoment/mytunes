@@ -3,6 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { Playlist, Track } from "./types";
 import { movePlaylist } from "./playlists";
 import { storage } from "./storage";
+import { AppError } from "./app-errors";
 
 interface PlaylistManagerOptions {
   playlists: Playlist[];
@@ -129,7 +130,7 @@ export function usePlaylistManager({
       );
     } catch (error) {
       notify(
-        error instanceof Error && error.message.includes("찾을 수")
+        error instanceof AppError && error.code === "playlist-not-found"
           ? error.message
           : "일부 목록에 저장하지 못했습니다. 완료된 목록은 유지되니 다시 시도해 주세요.",
       );

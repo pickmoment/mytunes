@@ -4,6 +4,7 @@ import { clearInvalidBpm, isPlausibleBpm } from "./bpm-policy";
 import { extractEmbeddedLyrics, LYRICS_VERSION } from "./lyrics";
 import { captureTrackInfo } from "./track-info";
 import { storage } from "./storage";
+import { AppError } from "./app-errors";
 
 export async function resolveAudioBlob(track: Track): Promise<Blob | undefined> {
   if (track.blob) return track.blob;
@@ -123,7 +124,7 @@ export async function analyzeAudio(
   blob: Blob,
 ): Promise<{ bpm?: number; duration: number }> {
   if (blob.size > 100 * 1024 * 1024)
-    throw new Error("100MB를 초과해 자동 BPM 분석을 건너뛰었습니다.");
+    throw new AppError("audio-too-large", "100MB를 초과해 자동 BPM 분석을 건너뛰었습니다.");
   const context = new AudioContext();
   try {
     const buffer = await context.decodeAudioData(await blob.arrayBuffer());
@@ -175,9 +176,9 @@ export async function fetchAudio(url: string): Promise<Blob> {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const type = response.headers.get("content-type") || "";
   if (type.includes("text/") || type.includes("application/json"))
-    throw new Error("음악 파일이 아닌 웹 페이지 주소입니다.");
+    throw new AppError("not-audio", "음악 파일이 아닌 웹 페이지 주소입니다.");
   if (Number(response.headers.get("content-length")) > 100 * 1024 * 1024)
-    throw new Error("100MB를 초과하는 링크는 재생만 지원합니다.");
+    throw new AppError("audio-too-large", "100MB를 초과하는 링크는 재생만 지원합니다.");
   const reader = response.body?.getReader();
   if (!reader) return response.blob();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -188,7 +189,7 @@ export async function fetchAudio(url: string): Promise<Blob> {
       if (done) break;
       size += value.byteLength;
       if (size > 100 * 1024 * 1024)
-        throw new Error("100MB를 초과하는 링크는 재생만 지원합니다.");
+        throw new AppError("audio-too-large", "100MB를 초과하는 링크는 재생만 지원합니다.");
       chunks.push(new Uint8Array(value));
     }
   } catch (error) {

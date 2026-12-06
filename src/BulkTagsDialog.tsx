@@ -40,7 +40,7 @@ export default function BulkTagsDialog({
       setTagDraft("");
       notify(`${count}곡의 태그를 ${tagAction === "add" ? "추가" : "제거"}했어요.`);
     } catch {
-      notify("일부 곡의 태그를 저장하지 못했습니다. 완료된 변경은 유지되니 다시 시도해 주세요.");
+      notify("태그를 저장하지 못했습니다. 변경 사항은 적용되지 않았으니 다시 시도해 주세요.");
     } finally {
       tagWriteBusy.current = false;
       setTagSaving(false);

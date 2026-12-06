@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { usePlaylistManager } from "./usePlaylistManager";
 import { storage } from "./storage";
+import { AppError } from "./app-errors";
 import type { Playlist, Track } from "./types";
 
 vi.mock("./storage", () => ({
@@ -76,4 +77,13 @@ it("keeps completed destinations after a partial failure and retries safely", as
   await act(async () => manager.addToPlaylists());
   expect(lists.map((list) => list.trackIds)).toEqual([["song"], ["song"]]);
   expect(closeModal).toHaveBeenCalledOnce();
+});
+
+it("reports a missing playlist by code even when its display message changes", async () => {
+  await act(async () => manager.openPlaylistComposer(["song"]));
+  await act(async () => manager.setPlaylistDestinations(["a"]));
+  vi.mocked(storage.addToPlaylist).mockRejectedValueOnce(new AppError("playlist-not-found", "삭제된 목록이에요."));
+  await act(async () => manager.addToPlaylists());
+  expect(notify).toHaveBeenLastCalledWith("삭제된 목록이에요.");
+  expect(closeModal).not.toHaveBeenCalled();
 });

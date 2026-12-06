@@ -17,46 +17,31 @@ import {
   Palette,
   Play,
   Plus,
-  RefreshCw,
   Search,
   Shuffle,
-  SlidersHorizontal,
   Trash2,
   Upload,
   X,
   ListPlus,
   Pencil,
-  Tag,
-  Minus,
 } from "lucide-react";
-import type {
-  Filters,
-  Playlist,
-  Sort,
-  Track,
-} from "./types";
-import {
-  emptyFilters,
-  filterTracks,
-  totalTime,
-} from "./library";
+import type { Playlist, Track } from "./types";
+import { totalTime } from "./library";
 import { useLibrary } from "./useLibrary";
 import { useLibraryImport } from "./useLibraryImport";
 import { themes } from "./theme";
 import { useTheme } from "./useTheme";
 import { useTypography } from "./typography";
-import SortMenu from "./SortMenu";
 import { usePlaylistManager } from "./usePlaylistManager";
 import LyricsPanel from "./LyricsPanel";
 import { LYRICS_VERSION } from "./lyrics";
-import { normalizeTags, tagKey } from "./tags";
+import { normalizeTags } from "./tags";
 import { IconButton } from "./ui";
 import Player from "./Player";
 import TrackCollection from "./TrackCollection";
 import QueuePanel from "./QueuePanel";
 import Sidebar from "./Sidebar";
 import { usePlayback } from "./usePlayback";
-import { getRecentTracks } from "./listening-history";
 import TrackDetailsDialog from "./TrackDetailsDialog";
 import AppearanceDialog from "./AppearanceDialog";
 import PlaylistComposerDialog from "./PlaylistComposerDialog";
@@ -64,8 +49,10 @@ import PlaylistRenameDialog from "./PlaylistRenameDialog";
 import AddMusicDialog from "./AddMusicDialog";
 import AboutDialog from "./AboutDialog";
 import BulkTagsDialog from "./BulkTagsDialog";
-
-type View = string;
+import { useLibraryView } from "./useLibraryView";
+import { usePlayerShortcuts } from "./usePlayerShortcuts";
+import LibraryToolbar from "./LibraryToolbar";
+import SelectionToolbar from "./SelectionToolbar";
 
 type Modal =
   "add" | "playlist" | "about" | "theme" | "rename-playlist" | "tags" | null;
@@ -88,74 +75,40 @@ export default function App() {
     toggleFavorite,
   } = library;
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [view, setView] = useState<View>("library");
-  const [filters, setFilters] = useState<Filters>({ ...emptyFilters });
-  const [sort, setSort] = useState<Sort>("added");
-  const [showFilters, setShowFilters] = useState(false);
-  const [layout, setLayout] = useState<"list" | "grid">("list");
   const [addTab, setAddTab] = useState<"file" | "url">("file");
   const [modal, setModal] = useState<Modal>(null);
-  const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
   const [editing, setEditing] = useState<Track | null>(null);
-  const keyboardActions = useRef({
-    toggle: () => {},
-    seek: (_delta: number) => {},
-    skip: (_direction: number) => {},
-  });
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const selectedIds = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
-  const selectedPlaylist = playlists.find((p) => p.id === view);
-  const recentTracks = useMemo(() => getRecentTracks(tracks), [tracks]);
-  const baseTracks = useMemo(
-    () =>
-      view === "recent"
-        ? recentTracks
-        : view === "favorites"
-          ? tracks.filter((t) => t.favorite)
-          : selectedPlaylist
-            ? selectedPlaylist.trackIds
-                .map((id) => tracksById.get(id))
-                .filter((t): t is Track => !!t)
-            : tracks,
-    [tracks, tracksById, view, selectedPlaylist, recentTracks],
-  );
-  const results = useMemo(
-    () => filterTracks(baseTracks, filters, sort),
-    [baseTracks, filters, sort],
-  );
-  const availableTags = useMemo(
-    () =>
-      normalizeTags([
-        ...baseTracks.flatMap((track) => track.tags ?? []),
-        ...filters.tags,
-      ]).sort((a, b) => a.localeCompare(b, "ko")),
-    [baseTracks, filters.tags],
-  );
+  const libraryView = useLibraryView(tracks, tracksById, playlists);
+  const {
+    view,
+    setView,
+    filters,
+    resetFilters,
+    layout,
+    setLayout,
+    selectedTrackIds,
+    setSelectedTrackIds,
+    selectedPlaylist,
+    recentTracks,
+    baseTracks,
+    results,
+    selectedTracks,
+    allVisibleSelected,
+    hasHiddenSelection,
+    title,
+    toggleTrackSelection,
+    toggleVisibleSelection,
+  } = libraryView;
   const tagSuggestions = useMemo(
     () => normalizeTags(tracks.flatMap((track) => track.tags ?? [])),
     [tracks],
   );
-  const selectedTracks = tracks.filter((t) => selectedIds.has(t.id));
-  const allVisibleSelected =
-    results.length > 0 && results.every((t) => selectedIds.has(t.id));
-  const activeFilters = [
-    filters.genre,
-    filters.source,
-    filters.minBpm || filters.maxBpm,
-    filters.unknownBpm,
-    filters.tags.length,
-  ].filter(Boolean).length;
-  const title =
-    view === "recent"
-      ? "최근 재생"
-      : view === "favorites"
-        ? "좋아하는 음악"
-        : selectedPlaylist?.name || "모든 음악";
   const closeModal = useCallback(() => setModal(null), []);
   const closeEdit = useCallback(() => setEditing(null), []);
 
@@ -209,53 +162,17 @@ export default function App() {
     seekBy,
   } = playback;
   const current = currentId ? tracksById.get(currentId) : undefined;
-  keyboardActions.current = {
+  usePlayerShortcuts(searchRef, {
     toggle: togglePlayback,
     seek: seekBy,
     skip: next,
-  };
+  });
 
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 6500);
     return () => clearTimeout(timer);
   }, [toast]);
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
-        event.preventDefault();
-        searchRef.current?.focus();
-        return;
-      }
-      if (event.defaultPrevented || event.altKey || event.shiftKey) return;
-      const active = document.activeElement as HTMLElement | null;
-      if (
-        active?.isContentEditable ||
-        active?.closest(
-          'input,textarea,select,[contenteditable="true"],[role="textbox"],[role="dialog"],[role="listbox"],[role="menu"]',
-        ) ||
-        document.querySelector('[role="dialog"][aria-modal="true"]')
-      )
-        return;
-      if (event.metaKey || event.ctrlKey) {
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          event.preventDefault();
-          if (!event.repeat)
-            keyboardActions.current.skip(event.key === "ArrowLeft" ? -1 : 1);
-        }
-        return;
-      }
-      if (event.code === "Space" || event.key === " ") {
-        event.preventDefault();
-        if (!event.repeat) keyboardActions.current.toggle();
-      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        event.preventDefault();
-        keyboardActions.current.seek(event.key === "ArrowLeft" ? -5 : 5);
-      }
-    };
-    document.addEventListener("keydown", shortcut);
-    return () => document.removeEventListener("keydown", shortcut);
-  }, []);
   useEffect(() => {
     const track = tracksRef.current.find((item) => item.id === currentId);
     if (
@@ -290,19 +207,6 @@ export default function App() {
       notify("삭제하지 못했습니다. 다시 시도해 주세요.");
     }
   }
-  function toggleTrackSelection(id: string) {
-    setSelectedTrackIds((old) =>
-      old.includes(id) ? old.filter((value) => value !== id) : [...old, id],
-    );
-  }
-  function toggleVisibleSelection() {
-    const visible = new Set(results.map((t) => t.id));
-    setSelectedTrackIds((old) =>
-      allVisibleSelected
-        ? old.filter((id) => !visible.has(id))
-        : [...new Set([...old, ...visible])],
-    );
-  }
   function chooseSongsForPlaylist() {
     if (!selectedPlaylist) return;
     const id = selectedPlaylist.id;
@@ -310,16 +214,10 @@ export default function App() {
     setPlaylistTargetHint(id);
     searchRef.current?.focus();
   }
-  function changeView(nextView: View) {
-    setView(nextView);
-    setSort(nextView === "recent" ? "played" : "added");
-    setFilters({ ...emptyFilters });
+  function changeView(nextView: string) {
+    libraryView.changeView(nextView);
     setSidebarOpen(false);
-    setSelectedTrackIds([]);
     setPlaylistTargetHint(undefined);
-  }
-  function updateFilter<K extends keyof Filters>(key: K, value: Filters[K]) {
-    setFilters((old) => ({ ...old, [key]: value }));
   }
   function onDrop(e: DragEvent) {
     e.preventDefault();
@@ -569,147 +467,13 @@ export default function App() {
                 </IconButton>
               </div>
             </div>
-            <div className="library-toolbar">
-              <div className="search-box">
-                <Search size={18} />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  aria-label="음악 검색"
-                  placeholder="곡, 아티스트, 앨범, 장르 검색"
-                  value={filters.query}
-                  onChange={(e) => updateFilter("query", e.target.value)}
-                />
-                <kbd>⌘ K</kbd>
-              </div>
-              <button
-                className={`secondary filter-button ${showFilters || activeFilters ? "is-active" : ""}`}
-                onClick={() => setShowFilters((v) => !v)}
-                aria-expanded={showFilters}
-              >
-                <SlidersHorizontal size={16} />
-                필터
-                {activeFilters > 0 && (
-                  <span className="filter-count">{activeFilters}</span>
-                )}
-              </button>
-              <SortMenu value={sort} onChange={setSort} />
-            </div>
-            {showFilters && (
-              <div className="filter-panel">
-                <label>
-                  장르
-                  <select
-                    value={filters.genre}
-                    onChange={(e) => updateFilter("genre", e.target.value)}
-                  >
-                    <option value="">모든 장르</option>
-                    {[
-                      ...new Set(
-                        baseTracks.map((t) => t.genre).filter(Boolean),
-                      ),
-                    ]
-                      .sort()
-                      .map((g) => (
-                        <option key={g}>{g}</option>
-                      ))}
-                  </select>
-                </label>
-                <label>
-                  음악 소스
-                  <select
-                    value={filters.source}
-                    onChange={(e) => updateFilter("source", e.target.value)}
-                  >
-                    <option value="">모든 소스</option>
-                    <option value="local">로컬 파일</option>
-                    <option value="url">음악 링크</option>
-                  </select>
-                </label>
-                <fieldset className="bpm-filter">
-                  <legend>BPM 범위</legend>
-                  <div>
-                    <input
-                      aria-label="최소 BPM"
-                      type="number"
-                      min="1"
-                      max="999"
-                      placeholder="최소"
-                      value={filters.minBpm}
-                      onChange={(e) => updateFilter("minBpm", e.target.value)}
-                    />
-                    <span>—</span>
-                    <input
-                      aria-label="최대 BPM"
-                      type="number"
-                      min="1"
-                      max="999"
-                      placeholder="최대"
-                      value={filters.maxBpm}
-                      onChange={(e) => updateFilter("maxBpm", e.target.value)}
-                    />
-                  </div>
-                </fieldset>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={filters.unknownBpm}
-                    onChange={(e) =>
-                      updateFilter("unknownBpm", e.target.checked)
-                    }
-                  />
-                  BPM 미확인만
-                </label>
-                <button
-                  className="text-button"
-                  onClick={() =>
-                    setFilters({ ...emptyFilters, query: filters.query })
-                  }
-                >
-                  초기화
-                </button>
-                <fieldset className="tag-filter">
-                  <legend>내 태그</legend>
-                  {availableTags.length ? (
-                    <div>
-                      {availableTags.map((tag) => (
-                        <button
-                          type="button"
-                          key={tagKey(tag)}
-                          aria-pressed={filters.tags.some(
-                            (value) => tagKey(value) === tagKey(tag),
-                          )}
-                          onClick={() =>
-                            updateFilter(
-                              "tags",
-                              filters.tags.some(
-                                (value) => tagKey(value) === tagKey(tag),
-                              )
-                                ? filters.tags.filter(
-                                    (value) => tagKey(value) !== tagKey(tag),
-                                  )
-                                : [...filters.tags, tag],
-                            )
-                          }
-                        >
-                          #{tag}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p>곡 정보에서 태그를 추가해 보세요.</p>
-                  )}
-                  <small>여러 개를 고르면 모두 포함하는 음악을 찾아요.</small>
-                </fieldset>
-                {filters.minBpm &&
-                  filters.maxBpm &&
-                  Number(filters.minBpm) > Number(filters.maxBpm) && (
-                    <p className="filter-error">
-                      최소 BPM은 최대 BPM보다 작아야 해요.
-                    </p>
-                  )}
-              </div>
-            )}
+            <LibraryToolbar
+              filters={filters} updateFilter={libraryView.updateFilter} resetFilters={resetFilters}
+              sort={libraryView.sort} setSort={libraryView.setSort}
+              showFilters={libraryView.showFilters} setShowFilters={libraryView.setShowFilters}
+              activeFilters={libraryView.activeFilters} baseTracks={baseTracks}
+              availableTags={libraryView.availableTags} searchRef={searchRef}
+            />
             <div className="result-toolbar">
               <div className="result-actions">
                 <button
@@ -773,93 +537,17 @@ export default function App() {
                   </IconButton>
                 </div>
               )}
-            {(selectedTracks.length > 0 ||
-              (layout === "grid" && results.length > 0)) && (
-              <div className="selection-toolbar" aria-label="음악 선택 작업">
-                {layout === "grid" && (
-                  <label className="select-visible">
-                    <input
-                      type="checkbox"
-                      checked={allVisibleSelected}
-                      onChange={toggleVisibleSelection}
-                      aria-label="현재 결과 전체 선택"
-                    />
-                    전체 선택
-                  </label>
-                )}
-                {selectedTracks.length > 0 && (
-                  <>
-                    <strong>{selectedTracks.length}곡 선택</strong>
-                    {selectedTracks.some(
-                      (t) => !results.some((r) => r.id === t.id),
-                    ) && (
-                      <span className="hidden-selection-note">
-                        다른 검색 결과의 선택 포함
-                      </span>
-                    )}
-                    <button
-                      onClick={() =>
-                        openPlaylistComposer(selectedTracks.map((t) => t.id))
-                      }
-                    >
-                      <ListPlus size={15} />
-                      플레이리스트에 추가
-                    </button>
-                    {selectedPlaylist && (
-                      <button
-                        onClick={() =>
-                          void removeFromCurrentPlaylist(
-                            selectedTracks.map((t) => t.id),
-                          )
-                        }
-                      >
-                        <Minus size={14} />이 목록에서 빼기
-                      </button>
-                    )}
-                    {view === "recent" && (
-                      <button
-                        disabled={historySaving}
-                        onClick={() =>
-                          void manageListeningHistory(
-                            "remove",
-                            selectedTracks.map((track) => track.id),
-                          )
-                        }
-                      >
-                        <Minus size={14} />
-                        최근 재생에서 제거
-                      </button>
-                    )}
-                    <button
-                      disabled={historySaving}
-                      onClick={() =>
-                        void manageListeningHistory(
-                          "reset",
-                          selectedTracks.map((track) => track.id),
-                        )
-                      }
-                    >
-                      <RefreshCw size={14} />
-                      재생횟수 초기화
-                    </button>
-                    <button
-                      onClick={() => {
-                        setModal("tags");
-                      }}
-                    >
-                      <Tag size={14} />
-                      태그 편집
-                    </button>
-                    <button
-                      className="clear-selection"
-                      onClick={() => setSelectedTrackIds([])}
-                    >
-                      선택 해제
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            <SelectionToolbar
+              layout={layout} selectedCount={selectedTracks.length} hasResults={results.length > 0}
+              allVisibleSelected={allVisibleSelected} hasHiddenSelection={hasHiddenSelection}
+              inPlaylist={!!selectedPlaylist} inRecent={view === "recent"} historySaving={historySaving}
+              toggleVisibleSelection={toggleVisibleSelection}
+              onAddToPlaylist={() => openPlaylistComposer(selectedTracks.map((track) => track.id))}
+              onRemoveFromPlaylist={() => void removeFromCurrentPlaylist(selectedTracks.map((track) => track.id))}
+              onRemoveRecent={() => void manageListeningHistory("remove", selectedTracks.map((track) => track.id))}
+              onResetPlayCounts={() => void manageListeningHistory("reset", selectedTracks.map((track) => track.id))}
+              onEditTags={() => setModal("tags")} onClearSelection={() => setSelectedTrackIds([])}
+            />
             {busy && (
               <div className="analysis-progress" role="status">
                 <LoaderCircle size={15} className="spin" />
@@ -909,7 +597,7 @@ export default function App() {
                 {baseTracks.length ? (
                   <button
                     className="secondary"
-                    onClick={() => setFilters({ ...emptyFilters })}
+                    onClick={() => resetFilters()}
                   >
                     <X size={15} />
                     검색 · 필터 초기화

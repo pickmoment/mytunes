@@ -5,6 +5,7 @@ import { analyzeAudio, fetchAudio, readTrack, resolveAudioBlob } from "./audio";
 import { isAudioFile } from "./library";
 import { clearInvalidBpm, needsBpmRepair } from "./bpm-policy";
 import { storage } from "./storage";
+import { AppError } from "./app-errors";
 import type { Library } from "./useLibrary";
 
 interface LibraryImportOptions {
@@ -52,7 +53,7 @@ export function useLibraryImport({
     } catch (e) {
       analyzed.analysis = "unavailable";
       analyzed.note =
-        e instanceof Error && e.message.includes("100MB")
+        e instanceof AppError && e.code === "audio-too-large"
           ? e.message
           : "브라우저에서 분석할 수 없는 형식입니다. 재생과 BPM 직접 입력을 시도해 보세요.";
     }
@@ -152,7 +153,7 @@ export function useLibraryImport({
         blob = await fetchAudio(url.href);
         track = await readTrack(blob, name, "url", url.href);
       } catch (error) {
-        if (error instanceof Error && error.message.includes("웹 페이지")) {
+        if (error instanceof AppError && error.code === "not-audio") {
           setUrlError(error.message);
           return;
         }

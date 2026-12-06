@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useLibrary } from "./useLibrary";
 import { useLibraryImport } from "./useLibraryImport";
 import { storage } from "./storage";
-import { analyzeAudio, readTrack } from "./audio";
+import { analyzeAudio, fetchAudio, readTrack } from "./audio";
+import type { FormEvent } from "react";
+import { AppError } from "./app-errors";
 import type { Playlist, Track } from "./types";
 
 vi.mock("./storage", () => ({
@@ -87,4 +89,29 @@ it("restores an interrupted analysis without restarting on a normal rerender", a
   const reads = vi.mocked(storage.tracks).mock.calls.length;
   await act(async () => library.setUrlInput("https://example.com/audio.mp3"));
   expect(storage.tracks).toHaveBeenCalledTimes(reads);
+});
+
+it("uses the error code when rejecting a non-audio URL with different display text", async () => {
+  await act(async () => library.setUrlInput("https://example.com/song"));
+  vi.mocked(fetchAudio).mockRejectedValueOnce(new AppError("not-audio", "오디오 주소를 확인하세요."));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(library.urlError).toBe("오디오 주소를 확인하세요.");
+  expect(storage.addTrack).not.toHaveBeenCalled();
+  expect(library.busy).toBe("");
+});
+it("keeps direct URL playback available when fetching audio fails", async () => {
+  await act(async () => library.setUrlInput("https://example.com/song.mp3"));
+  vi.mocked(fetchAudio).mockRejectedValueOnce(new Error("Network error"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(storage.addTrack).toHaveBeenCalledWith(expect.objectContaining({
+    source: "url", url: "https://example.com/song.mp3", analysis: "unavailable",
+  }));
+  expect(closeModal).toHaveBeenCalledOnce();
+});
+it("retains an analysis size-limit explanation based on its code", async () => {
+  vi.mocked(analyzeAudio).mockRejectedValueOnce(new AppError("audio-too-large", "파일 용량 제한으로 분석을 생략했어요."));
+  await act(async () => library.importFiles([new File(["audio"], "song.wav", { type: "audio/wav" })]));
+  expect(storage.completeAnalysis).toHaveBeenCalledWith("one", expect.objectContaining({
+    analysis: "unavailable", note: "파일 용량 제한으로 분석을 생략했어요.",
+  }));
 });

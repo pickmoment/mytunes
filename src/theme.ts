@@ -79,6 +79,26 @@ export const themes = [
     surface: "#fffdf7",
     accent: pantoneColors.paleBanana.hex,
   },
+  {
+    id: "mist-blue",
+    scheme: "light",
+    name: "미스트 · 블루",
+    english: "Mist / Blue",
+    description: "맑은 미스트 바탕에 부드러운 더스티 블루",
+    background: "#f7f8fa",
+    surface: "#ffffff",
+    accent: "#a3bdd3",
+  },
+  {
+    id: "linen-blue",
+    scheme: "light",
+    name: "리넨 · 블루",
+    english: "Linen / Blue",
+    description: "따뜻한 리넨 바탕에 차분한 스틸 블루",
+    background: "#efece6",
+    surface: "#f8f6f2",
+    accent: "#7ba0c0",
+  },
 ] as const;
 export type ThemeId = (typeof themes)[number]["id"];
 function colorSource(

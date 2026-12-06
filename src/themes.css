@@ -149,6 +149,61 @@
   --overlay: #3d372a5e;
   --danger: #a34b35;
 }
+/* Soft blue pairs keep the requested accent fills and use darker text for contrast. */
+:root[data-theme="mist-blue"] {
+  color-scheme: light;
+  --bg: #f7f8fa;
+  --sidebar: #eceff3;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-inset: #eff3f7;
+  --surface-hover: #e4ebf2;
+  --border: #d6e0e9;
+  --border-strong: #91a8bd;
+  --text: #26394a;
+  --text-secondary: #455c70;
+  --muted: #53697b;
+  --accent: #a3bdd3;
+  --accent-text: #3e607e;
+  --accent-ink: #243b50;
+  --accent-hover: #90afca;
+  --accent-soft: #a3bdd326;
+  --accent-border: #809db7;
+  --hero-bg: linear-gradient(115deg, #edf2f6, #a3bdd3);
+  --hero-text: #243b50;
+  --hero-muted: #3e5b73;
+  --sleeve-bg: #a3bdd3;
+  --sleeve-ink: #2d4962;
+  --overlay: #26394a5e;
+  --danger: #9f4236;
+}
+:root[data-theme="linen-blue"] {
+  color-scheme: light;
+  --bg: #efece6;
+  --sidebar: #e5e1da;
+  --surface: #f8f6f2;
+  --surface-raised: #fdfcf9;
+  --surface-inset: #eae6df;
+  --surface-hover: #e0e4e5;
+  --border: #cdd1d0;
+  --border-strong: #8ca2b4;
+  --text: #2b3c49;
+  --text-secondary: #485d6d;
+  --muted: #536572;
+  --accent: #7ba0c0;
+  --accent-text: #385c7c;
+  --accent-ink: #14283a;
+  --accent-hover: #6c94b6;
+  --accent-soft: #7ba0c021;
+  --accent-border: #7798b4;
+  --hero-bg: linear-gradient(115deg, #e6e4df, #b4c9da);
+  --hero-text: #263e51;
+  --hero-muted: #405b70;
+  --sleeve-bg: #7ba0c0;
+  --sleeve-ink: #1c3346;
+  --overlay: #2b3c495e;
+  --danger: #994436;
+}
 :root:is(
     [data-theme="sand-dollar-cloud-dancer"],
     [data-theme="cloud-dancer-pale-banana"]
