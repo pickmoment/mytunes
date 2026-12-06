@@ -1,7 +1,8 @@
+import { validateMarkers } from "./markers";
 import type { Track } from "./types";
 import { captureTrackInfo } from "./track-info";
 import { validateYouTubeSegments } from "./youtube-segments";
-import type { YouTubeSegment } from "./types";
+import type { TrackMarker, YouTubeSegment } from "./types";
 import { normalizeTags } from "./tags";
 import { isYouTubeHost, youtubeVideoId } from "./youtube";
 
@@ -15,7 +16,7 @@ export function exportLinkTracks(tracks: Track[]): string {
       source: track.source, url: track.url, title: track.title, artist: track.artist,
       album: track.album, genre: track.genre, tags: track.tags, year: track.year,
       bpm: track.bpm, duration: track.duration, artwork: track.artwork,
-      favorite: track.favorite, youtubeStart: track.youtubeStart, youtubeEnd: track.youtubeEnd, youtubeSegments: track.youtubeSegments,
+      favorite: track.favorite, markers: track.markers, youtubeStart: track.youtubeStart, youtubeEnd: track.youtubeEnd, youtubeSegments: track.youtubeSegments,
     })),
   }, null, 2);
 }
@@ -62,6 +63,11 @@ export function importLinkTracks(input: string): Track[] {
       lyricsStatus: source === "youtube" ? "none" : undefined,
       note: source === "youtube" ? "YouTube 링크 목록에서 가져온 영상입니다. 파형·자동 BPM 분석·내장 가사는 지원하지 않습니다." : "링크 목록에서 가져온 음악입니다.",
     };
+    if (entry.markers !== undefined) {
+      if (!Array.isArray(entry.markers) || entry.markers.some(marker => !record(marker) || typeof marker.id !== "string" || (marker.title !== undefined && typeof marker.title !== "string") || typeof marker.time !== "number"))
+        throw new Error(`${index + 1}번 음악의 마커 정보가 올바르지 않습니다.`);
+      track.markers = validateMarkers(track, entry.markers as TrackMarker[]);
+    }
     if (entry.youtubeSegments !== undefined) {
       if (!Array.isArray(entry.youtubeSegments) || entry.youtubeSegments.some(part => !record(part) || typeof part.title !== "string" || typeof part.start !== "number" || typeof part.end !== "number"))
         throw new Error(`${index + 1}번 음악의 구간 정보가 올바르지 않습니다.`);

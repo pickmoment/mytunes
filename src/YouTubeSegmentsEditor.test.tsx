@@ -38,3 +38,19 @@ it("loads saved definitions and requires edits to be saved before creating songs
   expect(button("구간으로 곡 생성").disabled).toBe(true);
   expect(onSavePlan).not.toHaveBeenCalled();
 });
+
+it("uses named or unnamed markers to fill segment boundaries without generating songs", async () => {
+  await render({ ...source, markers: [{ id: "start", time: 5 }, { id: "end", title: "Chorus", time: 15.5 }] });
+  await fill("1번 구간 제목", "Marked section");
+  for (const [label, value] of [["1번 구간 시작 마커", "start"], ["1번 구간 끝 마커", "end"]]) {
+    await act(async () => {
+      const select = container.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
+      select.value = value; select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  expect(container.querySelector<HTMLInputElement>('[aria-label="1번 구간 시작"]')!.value).toBe("5");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="1번 구간 끝"]')!.value).toBe("15.5");
+  await act(async () => button("구간 정보 저장").click());
+  expect(onSavePlan).toHaveBeenCalledWith(expect.anything(), [{ title: "Marked section", start: 5, end: 15.5 }]);
+  expect(onCreate).not.toHaveBeenCalled();
+});

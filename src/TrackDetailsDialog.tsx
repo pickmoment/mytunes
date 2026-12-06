@@ -21,10 +21,14 @@ import { normalizeTags } from "./tags";
 import { Cover, Dialog } from "./ui";
 import TagInput from "./TagInput";
 import TrackAnnotations from "./TrackAnnotations";
+import TrackMarkersEditor from "./TrackMarkersEditor";
 
 const YouTubeSegmentsEditor = lazy(() => import("./YouTubeSegmentsEditor"));
 interface TrackDetailsDialogProps {
   inactive?: boolean;
+  onSaveMarkers?: (id: string, markers: import("./types").TrackMarker[]) => Promise<boolean>;
+  getPosition?: () => number | null;
+  onSeekMarker?: (time: number) => void;
   onCreateSegments?: (track: Track) => Promise<boolean>;
   onSaveSegmentPlan?: (track: Track, segments: import("./types").YouTubeSegment[]) => Promise<boolean>;
   onSetHidden?: (id: string, hidden: boolean) => Promise<boolean>;
@@ -58,6 +62,9 @@ export default function TrackDetailsDialog({
   onCreateSegments,
   onSaveSegmentPlan,
   onSetHidden,
+  onSaveMarkers,
+  getPosition,
+  onSeekMarker,
 }: TrackDetailsDialogProps) {
   const [draft, setDraft] = useState(track);
   const [resetting, setResetting] = useState(false);
@@ -77,7 +84,6 @@ export default function TrackDetailsDialog({
     <Dialog title="음악의 디테일" close={close} inactive={inactive} className="track-details">
       <form
         ref={form}
-        key={editRevision}
         onSubmit={async (e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
@@ -148,7 +154,7 @@ export default function TrackDetailsDialog({
             onCheck={() => void onCheckLyrics(track)}
           />
         </div>
-        <div className="form-grid">
+        <div className="form-grid" key={editRevision}>
           <label className="form-label detail-title">
             곡 제목
             <input
@@ -286,6 +292,7 @@ export default function TrackDetailsDialog({
           </a>
         )}
         </div>
+        {onSaveMarkers && <TrackMarkersEditor track={track} onSave={onSaveMarkers} getPosition={getPosition} onSeek={onSeekMarker} />}
         {draft.source === "youtube" && draft.youtubeStart === undefined && onCreateSegments && onSaveSegmentPlan && (
           <Suspense fallback={null}><YouTubeSegmentsEditor track={track} onSavePlan={onSaveSegmentPlan} onCreate={onCreateSegments} /></Suspense>
         )}

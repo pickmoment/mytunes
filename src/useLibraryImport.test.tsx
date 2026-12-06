@@ -214,3 +214,18 @@ it("restores and persists a legacy source's segment plan without generating or h
   expect(tracks.every(track => !track.hidden)).toBe(true);
   expect(storage.addTracks).not.toHaveBeenCalled();
 });
+
+it("allows the full video alongside an imported segment and uses the same identity for later URL imports", async () => {
+  vi.mocked(storage.addTracks).mockImplementation(async tracks => tracks);
+  vi.mocked(storage.addTrack).mockImplementation(async track => track);
+  const full = createYouTubeTrack("M7lc1UVf-VE", "Full");
+  const part = { ...full, id: "part", youtubeStart: 0, youtubeEnd: 10, duration: 10 };
+  await act(async () => { await library.importSharedLinks([part]); });
+  await act(async () => library.setUrlInput("https://youtu.be/M7lc1UVf-VE"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(tracks).toHaveLength(2);
+  await act(async () => { await library.importSharedLinks([full, part]); });
+  expect(tracks).toHaveLength(2);
+  expect(storage.addTrack).toHaveBeenCalledOnce();
+  expect(storage.addTracks).toHaveBeenCalledOnce();
+});

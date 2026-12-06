@@ -42,6 +42,8 @@ export function createYouTubeSegments(source: Track, segments: YouTubeSegment[])
       youtubeStart: segment.start,
       youtubeEnd: segment.end,
       duration: segment.end - segment.start,
+      markers: source.markers?.filter(marker => marker.time >= segment.start && marker.time <= segment.end)
+        .map(marker => ({ ...marker, time: marker.time - segment.start })),
       format: "YouTube",
       size: 0,
       favorite: false,

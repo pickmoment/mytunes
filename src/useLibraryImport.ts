@@ -7,7 +7,7 @@ import { clearInvalidBpm, needsBpmRepair } from "./bpm-policy";
 import { storage } from "./storage";
 import { AppError } from "./app-errors";
 import { createYouTubeTrack, isYouTubeHost, readYouTubeMetadata, youtubeVideoId } from "./youtube";
-import { linkIdentity, isLinkTrack } from "./link-tracks";
+import { isLinkTrack, linkIdentity, uniqueLinkTracks } from "./link-tracks";
 import { restoreYouTubeSegmentPlans } from "./youtube-segments";
 import type { Library } from "./useLibrary";
 
@@ -129,9 +129,8 @@ export function useLibraryImport({
       setUrlError("개별 YouTube 영상 주소를 입력해 주세요. 재생목록·채널 주소는 지원하지 않아요.");
       return;
     }
-    if (tracksRef.current.some((t) => videoId
-      ? t.source === "youtube" && t.youtubeStart === undefined && youtubeVideoId(t.url || "") === videoId
-      : t.url === url.href)) {
+    const identity = linkIdentity({ source: videoId ? "youtube" : "url", url: url.href });
+    if (tracksRef.current.some((track) => isLinkTrack(track) && linkIdentity(track) === identity)) {
       setUrlError("이미 라이브러리에 추가한 링크입니다.");
       return;
     }
@@ -213,12 +212,7 @@ export function useLibraryImport({
     }
   }
   async function saveImportedLinks(imported: Track[]) {
-    const seen = new Set(tracksRef.current.filter(isLinkTrack).map(linkIdentity));
-    const candidates = imported.filter((track) => {
-      const key = linkIdentity(track);
-      if (seen.has(key)) return false;
-      seen.add(key); return true;
-    });
+    const candidates = uniqueLinkTracks(imported, tracksRef.current);
     const saved = candidates.length ? await storage.addTracks(candidates) : [];
     replaceTracks([...tracksRef.current, ...saved]);
     notify(`${saved.length}개 링크를 가져왔어요.${imported.length > saved.length ? ` 중복 ${imported.length - saved.length}개는 건너뛰었어요.` : ""}`);

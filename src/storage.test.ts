@@ -346,3 +346,47 @@ it("rolls back an entire deletion batch when one deletion fails", async () => {
   expect(await storage.blob("one")).toBeInstanceOf(Blob);
   expect((await storage.playlists())[0].trackIds).toEqual(["one", "two"]);
 });
+
+it("persists unnamed markers across reads and keeps concurrent metadata and marker changes", async () => {
+  await storage.addTrack(song());
+  await Promise.all([
+    storage.addMarker("song", 10), storage.addMarker("song", 20),
+    storage.patchTrack("song", { title: "Edited during playback" }),
+  ]);
+  let saved = (await storage.tracks())[0];
+  expect(saved.title).toBe("Edited during playback");
+  expect(saved.markers?.map(marker => marker.time)).toEqual([10, 20]);
+  expect(saved.markers?.every(marker => marker.title === undefined)).toBe(true);
+  await storage.saveMarkers("song", [{ ...saved.markers![1], title: " Chorus " }]);
+  saved = (await storage.tracks())[0];
+  expect(saved.markers).toEqual([{ id: saved.markers![0].id, title: "Chorus", time: 20 }]);
+  await expect(storage.addMarker("song", 20)).rejects.toThrow("같은 시점");
+  await expect(storage.saveMarkers("song", [{ id: "bad", time: 100 }])).rejects.toThrow();
+  expect((await storage.tracks())[0].markers).toEqual(saved.markers);
+  await storage.saveMarkers("song", []);
+  expect((await storage.tracks())[0].markers).toEqual([]);
+  await storage.deleteTrack("song");
+  expect(await storage.addMarker("song", 0)).toBeUndefined();
+});
+
+it("deletes and renames markers atomically without losing concurrent additions or metadata", async () => {
+  await storage.addTrack({ ...song(), markers: [{ id: "a", time: 5 }, { id: "b", title: "Before", time: 15 }] });
+  await Promise.all([
+    storage.deleteMarker("song", "a"),
+    storage.renameMarker("song", "b", " After "),
+    storage.addMarker("song", 25),
+    storage.patchTrack("song", { title: "Updated" }),
+  ]);
+  let saved = (await storage.tracks())[0];
+  expect(saved.title).toBe("Updated");
+  expect(saved.markers).toEqual([{ id: "b", title: "After", time: 15 }, expect.objectContaining({ time: 25 })]);
+  await expect(storage.renameMarker("song", "b", "x".repeat(101))).rejects.toThrow("100자");
+  expect((await storage.tracks())[0].markers).toEqual(saved.markers);
+  await storage.renameMarker("song", "b", "");
+  saved = (await storage.tracks())[0];
+  expect(saved.markers?.[0].title).toBeUndefined();
+  await storage.renameMarker("song", "a", "Deleted");
+  expect((await storage.tracks())[0].markers).toHaveLength(2);
+  await storage.deleteTrack("song");
+  expect(await storage.deleteMarker("song", "b")).toBeUndefined();
+});

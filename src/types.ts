@@ -1,5 +1,7 @@
 export interface YouTubeSegment { title: string; start: number; end: number }
 
+export interface TrackMarker { id: string; title?: string; time: number }
+
 export interface Track {
   id: string;
   title: string;
@@ -19,6 +21,7 @@ export interface Track {
   youtubeStart?: number;
   youtubeEnd?: number;
   youtubeSegments?: YouTubeSegment[];
+  markers?: TrackMarker[];
   hidden?: boolean;
   blob?: Blob;
   artwork?: string;

@@ -1,12 +1,13 @@
+import { MarkerError } from "./markers";
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { ListeningHistory, Track } from "./types";
+import type { ListeningHistory, Track, TrackMarker } from "./types";
 import type { TrackPatch } from "./track-updates";
 import { storage } from "./storage";
 import { readEmbeddedLyrics, resolveAudioBlob } from "./audio";
 import { LYRICS_VERSION } from "./lyrics";
 import { createYouTubeSegments, validateYouTubeSegments } from "./youtube-segments";
 import type { YouTubeSegment } from "./youtube-segments";
-import { youtubeVideoId } from "./youtube";
+import { uniqueLinkTracks } from "./link-tracks";
 import { mergePlayCounts } from "./listening-history";
 
 export function useLibrary(notify: (message: string) => void) {
@@ -157,8 +158,7 @@ export function useLibrary(notify: (message: string) => void) {
       const latest = tracksRef.current.find(track => track.id === source.id);
       if (!latest) throw new Error("원본 영상이 라이브러리에 없습니다.");
       const tracks = createYouTubeSegments(latest, latest.youtubeSegments ?? []);
-      const id = youtubeVideoId(latest.url || "");
-      const candidates = tracks.filter(candidate => !tracksRef.current.some(track => track.source === "youtube" && youtubeVideoId(track.url || "") === id && track.youtubeStart === candidate.youtubeStart && track.youtubeEnd === candidate.youtubeEnd));
+      const candidates = uniqueLinkTracks(tracks, tracksRef.current);
       const saved = candidates.length ? await storage.addTracks(candidates) : [];
       replaceTracks([...tracksRef.current, ...saved]);
       notify(`${saved.length}곡을 생성했어요.${tracks.length > saved.length ? ` 이미 생성된 ${tracks.length - saved.length}개 구간은 건너뛰었어요.` : ""}`);
@@ -176,6 +176,16 @@ export function useLibrary(notify: (message: string) => void) {
       notify(hidden ? `${saved.length}곡을 숨겼어요. ‘숨긴 음악’에서 다시 표시할 수 있어요.` : `${saved.length}곡을 다시 표시했어요.`);
       return true;
     } catch { notify("표시 상태를 저장하지 못했어요. 다시 시도해 주세요."); return false; }
+  }
+  async function persistMarkers(operation: Promise<Track | undefined>) {
+    try {
+      const saved = await operation;
+      if (!saved) { notify("곡이 라이브러리에 없습니다."); return false; }
+      return await persistTrack(Promise.resolve(saved));
+    } catch (error) {
+      notify(error instanceof MarkerError ? error.message : "마커를 저장하지 못했어요. 다시 시도해 주세요.");
+      return false;
+    }
   }
   function updateDuration(id: string, duration: number) {
     const track = tracksRef.current.find((item) => item.id === id);
@@ -195,6 +205,10 @@ export function useLibrary(notify: (message: string) => void) {
     deleteTrack,
     deleteTracks,
     updateDuration,
+    saveMarkers: (id: string, markers: TrackMarker[]) => persistMarkers(storage.saveMarkers(id, markers)),
+    renameMarker: (id: string, markerId: string, title: string) => persistMarkers(storage.renameMarker(id, markerId, title)),
+    deleteMarker: (id: string, markerId: string) => persistMarkers(storage.deleteMarker(id, markerId)),
+    addMarker: (id: string, time: number) => persistMarkers(storage.addMarker(id, time)),
     addYouTubeSegments,
     saveYouTubeSegmentPlan,
     setTracksHidden,

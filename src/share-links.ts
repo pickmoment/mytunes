@@ -1,5 +1,5 @@
 import type { Track } from "./types";
-import { isLinkTrack, linkIdentity } from "./link-tracks";
+import { isLinkTrack, uniqueLinkTracks } from "./link-tracks";
 import { MAX_SHARE_BYTES, readSharePayload, sharePayloads } from "./share-payload";
 
 const MAX_URL = 8000;
@@ -25,14 +25,7 @@ async function readLimited(stream: ReadableStream<Uint8Array>): Promise<string> 
   } finally { reader.releaseLock(); }
 }
 export async function createShareUrl(tracks: Track[], base: string): Promise<string> {
-  const seen = new Set<string>();
-  const links = tracks.filter(track => {
-    if (!isLinkTrack(track)) return false;
-    const key = linkIdentity(track);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const links = uniqueLinkTracks(tracks.filter(isLinkTrack));
   if (!links.length) throw new Error("공유할 링크 음악을 선택해 주세요.");
   let encoding = "2j";
   let bytes: Uint8Array<ArrayBuffer> = new Uint8Array();
@@ -69,9 +62,7 @@ export async function readShareHash(hash: string): Promise<Track[]> {
       try { stream = stream.pipeThrough(new DecompressionStream(compressionFormats[match[1] as keyof typeof compressionFormats])); }
       catch { throw new Error("현재 브라우저에서 이 공유 링크를 읽을 수 없어요. 최신 브라우저로 열어 주세요."); }
     }
-    const tracks = readSharePayload(await readLimited(stream));
-    const seen = new Set<string>();
-    return tracks.filter(track => { const key = linkIdentity(track); if (seen.has(key)) return false; seen.add(key); return true; });
+    return uniqueLinkTracks(readSharePayload(await readLimited(stream)));
   } catch (error) {
     if (error instanceof Error && error.message.includes("브라우저")) throw error;
     throw new Error("공유 링크를 읽지 못했어요. 주소가 잘리지 않았는지 확인해 주세요.");

@@ -1,10 +1,14 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
+const markerKeyCodes: Readonly<Record<string, string>> = { m: "KeyM", z: "KeyZ", x: "KeyX" };
+
 interface ShortcutActions {
   toggle: () => void;
   seek: (delta: number) => void;
   skip: (direction: number) => void;
+  addMarker?: () => void;
+  moveMarker?: (direction: -1 | 1) => void;
 }
 export function usePlayerShortcuts(
   searchRef: RefObject<HTMLInputElement | null>,
@@ -37,7 +41,18 @@ export function usePlayerShortcuts(
         }
         return;
       }
-      if (event.code === "Space" || event.key === " ") {
+      // Physical key positions keep marker shortcuts stable across input languages.
+      // Editable fields and dialogs have already been excluded above.
+      const markerCode = event.code || (!event.isComposing ? markerKeyCodes[event.key.toLowerCase()] : undefined);
+      if (markerCode === "KeyM" && keyboardActions.current.addMarker) {
+        event.preventDefault();
+        if (!event.repeat) keyboardActions.current.addMarker();
+      } else if ((markerCode === "KeyZ" || markerCode === "KeyX") && keyboardActions.current.moveMarker) {
+        event.preventDefault();
+        if (!event.repeat) keyboardActions.current.moveMarker(markerCode === "KeyZ" ? -1 : 1);
+      } else if (event.isComposing) {
+        return;
+      } else if (event.code === "Space" || event.key === " ") {
         event.preventDefault();
         if (!event.repeat) keyboardActions.current.toggle();
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {

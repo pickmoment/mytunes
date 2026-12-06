@@ -643,7 +643,7 @@
   .player {
     height: var(--player-height);
     align-content: start;
-    --player-design-width: 152px;
+    --player-design-width: clamp(88px, 30vw, 152px);
     grid-template-columns: minmax(0, 1fr) 64px var(--player-design-width);
     grid-template-rows: 51px 65px;
     gap: 0 8px;
@@ -692,7 +692,7 @@
     grid-row: 2;
   }
   .playback-controls {
-    gap: 12px;
+    gap: 6px;
   }
   .main-play {
     width: 31px;
@@ -755,4 +755,22 @@
   .player-track-text > strong {
     max-width: 230px;
   }
+}
+
+/* Active settings stay compact; exact values are available in the tooltip. */
+.speed-control > .playback-settings-trigger {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  min-width: 32px;
+  padding: 0 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.playback-setting-status { display: inline-flex; align-items: center; }
+.playback-setting-status > svg { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .speed-control > .playback-settings-trigger { min-width: 29px; }
 }

@@ -491,3 +491,99 @@ it("restores successfully through StrictMode's mount-cleanup-mount cycle", async
   expect(player.playing).toBe(false);
   expect(play).not.toHaveBeenCalled();
 });
+
+it("replaces and cancels sleep deadlines without pausing at an earlier deadline", async () => {
+  vi.useFakeTimers();
+  await act(async () => player.startTrack("one", ["one", "two"]));
+  await act(async () => player.setSleepTimer(1));
+  await act(async () => vi.advanceTimersByTime(30_000));
+  await act(async () => player.setSleepTimer(2));
+  vi.mocked(player.audioRef.current!.pause).mockClear();
+  await act(async () => vi.advanceTimersByTime(30_000));
+  expect(player.sleepSeconds).toBe(90);
+  expect(player.audioRef.current!.pause).not.toHaveBeenCalled();
+  await act(async () => player.setSleepTimer(null));
+  await act(async () => vi.advanceTimersByTime(120_000));
+  expect(player.sleepDeadline).toBeNull();
+  expect(player.sleepSeconds).toBe(0);
+  expect(player.audioRef.current!.pause).not.toHaveBeenCalled();
+});
+
+it("advances normally when a segment loop is cleared just before the ended event", async () => {
+  await act(async () => player.startTrack("one", ["one", "two"]));
+  await act(async () => player.applySegmentLoop(2, 4));
+  await act(async () => {
+    player.clearSegmentLoop();
+    player.audioEvents.onEnded();
+  });
+  expect(player.segmentLoop).toBeNull();
+  expect(player.currentId).toBe("two");
+});
+
+it("checkpoints the active video and latest preferences before unmounting", async () => {
+  tracksRef.current.push({ ...song("video"), source: "youtube", url: "https://youtu.be/M7lc1UVf-VE" });
+  await act(async () => player.startTrack("one", ["one", "video"]));
+  await act(async () => player.startTrack("video"));
+  await act(async () => {
+    player.setVolume(0.2);
+    player.setMuted(true);
+    player.setPlaybackRate(1.5);
+  });
+  player.youtube!.media.currentTime = 7;
+  await act(async () => { root.unmount(); unmounted = true; });
+  expect(readPlaybackSession()).toMatchObject({
+    currentId: "video", position: 7, queue: ["one", "video"],
+    volume: 0.2, muted: true, playbackRate: 1.5,
+  });
+});
+
+it("moves between saved markers while keeping pause state, clearing loops and checkpointing positions", async () => {
+  tracksRef.current[0] = { ...song("one"), markers: [{ id: "a", time: 1 }, { id: "b", title: "Part", time: 8 }] };
+  await act(async () => player.startTrack("one"));
+  await act(async () => { player.audioRef.current!.pause(); player.applySegmentLoop(2, 4); });
+  play.mockClear();
+  await act(async () => player.moveToMarker(1));
+  expect(player.audioRef.current!.currentTime).toBe(8);
+  expect(player.audioRef.current!.paused).toBe(true);
+  expect(player.segmentLoop).toBeNull();
+  expect(readPlaybackSession()?.position).toBe(8);
+  expect(notify).toHaveBeenLastCalledWith("Part", 2000);
+  await act(async () => player.moveToMarker(-1));
+  expect(player.audioRef.current!.currentTime).toBe(1);
+  expect(notify).toHaveBeenLastCalledWith("1번 마커", 2000);
+  const notices = notify.mock.calls.length;
+  await act(async () => player.moveToMarker(-1));
+  expect(player.audioRef.current!.currentTime).toBe(1);
+  expect(notify).toHaveBeenCalledTimes(notices);
+  expect(play).not.toHaveBeenCalled();
+  expect(storage.recordPlay).not.toHaveBeenCalled();
+});
+it("interprets markers in video segments relative to the segment start", async () => {
+  tracksRef.current.push({ ...song("video"), source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", youtubeStart: 30, youtubeEnd: 90, duration: 60, markers: [{ id: "a", time: 5 }, { id: "b", time: 20 }] });
+  await act(async () => player.startTrack("video"));
+  const api = videoAPI();
+  await act(async () => player.youtube!.media.attach(api));
+  await act(async () => player.moveToMarker(1));
+  expect(api.seekTo).toHaveBeenLastCalledWith(35, true);
+  expect(readPlaybackSession()).toMatchObject({ currentId: "video", position: 5 });
+});
+
+it("announces the latest marker name or chronological number for direct jumps, and ignores unavailable jumps", async () => {
+  tracksRef.current[0] = { ...song("one"), markers: [{ id: "b", title: " ", time: 8 }, { id: "a", title: "Intro", time: 1 }] };
+  await act(async () => player.startTrack("one"));
+  notify.mockClear();
+  await act(async () => player.seekToMarker(8));
+  expect(notify).toHaveBeenLastCalledWith("2번 마커", 2000);
+  tracksRef.current[0].markers![0].title = "Renamed";
+  await act(async () => player.seekToMarker(8));
+  expect(notify).toHaveBeenLastCalledWith("Renamed", 2000);
+  await act(async () => player.seekToMarker(8));
+  expect(notify).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    player.seekToMarker(NaN);
+    player.seekToMarker(100);
+    delete player.audioRef.current!.dataset.trackId;
+    player.seekToMarker(1);
+  });
+  expect(notify).toHaveBeenCalledTimes(3);
+});

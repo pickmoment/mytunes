@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Moon, Repeat2, RotateCcw, X } from "lucide-react";
 import { formatTime } from "./library";
+import type { TrackMarker } from "./types";
+import MarkerSelect from "./MarkerSelect";
 type Props = {
   youtube?: boolean;
+  markers?: TrackMarker[];
   rate: number;
   onChange: (rate: number) => void;
   sleepSeconds: number;
@@ -17,6 +20,7 @@ type Props = {
 };
 export default function PlaybackSpeed({
   youtube = false,
+  markers = [],
   rate,
   onChange,
   sleepSeconds,
@@ -50,6 +54,7 @@ export default function PlaybackSpeed({
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open, mode]);
+  const statusSummary = `재생 설정, 속도 ${Number(rate.toFixed(2))}배, ${sleepActive ? `슬립 타이머 ${formatTime(sleepSeconds)} 남음` : "슬립 타이머 꺼짐"}, ${loop ? `A–B 반복 ${formatTime(loop.start)} ~ ${formatTime(loop.end)}` : "A–B 반복 꺼짐"}`;
   return (
     <div
       ref={ref}
@@ -67,14 +72,16 @@ export default function PlaybackSpeed({
     >
       <button
         ref={trigger}
-        className={`speed-trigger ${rate !== 1 || sleepActive || loop ? "is-adjusted" : ""}`}
-        aria-label={`재생 설정, 속도 ${rate}배`}
-        title="속도 · 슬립 타이머 · A–B 구간 반복"
+        className={`speed-trigger playback-settings-trigger ${rate !== 1 || sleepActive || loop ? "is-adjusted" : ""}`}
+        aria-label={statusSummary}
+        title={statusSummary}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        {Number(rate.toFixed(2))}×
+        <span className="playback-setting-rate" aria-hidden="true">{Number(rate.toFixed(2))}×</span>
+        {sleepActive && <span className="playback-setting-status" aria-hidden="true"><Moon size={10} /></span>}
+        {loop && <span className="playback-setting-status" aria-hidden="true"><Repeat2 size={10} /></span>}
       </button>
       {open && (
         <div className="speed-popover" role="dialog" aria-label="재생 설정">
@@ -227,6 +234,7 @@ export default function PlaybackSpeed({
                     value={start}
                     onChange={(event) => setStart(event.target.value)}
                   />
+                  <MarkerSelect label="반복 시작 마커" markers={markers} onSelect={time => setStart(String(time))} />
                   <button
                     disabled={!trackId}
                     onClick={() => setStart(getPosition().toFixed(1))}
@@ -245,6 +253,7 @@ export default function PlaybackSpeed({
                     value={end}
                     onChange={(event) => setEnd(event.target.value)}
                   />
+                  <MarkerSelect label="반복 끝 마커" markers={markers} onSelect={time => setEnd(String(time))} />
                   <button
                     disabled={!trackId}
                     onClick={() => setEnd(getPosition().toFixed(1))}

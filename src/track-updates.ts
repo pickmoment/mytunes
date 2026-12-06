@@ -14,6 +14,7 @@ export type TrackPatch = Partial<
     | "lastPlayedAt"
     | "recentRemovedAt"
     | "favorite"
+    | "markers"
   >
 >;
 

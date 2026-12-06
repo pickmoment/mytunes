@@ -34,3 +34,10 @@ it("recovers plans from legacy generated tracks without altering existing saved 
   const cleared = {...original, youtubeSegments: []};
   expect(restoreYouTubeSegmentPlans([cleared, ...children])[0]).toBe(cleared);
 });
+
+it("carries source markers inside a generated segment into its relative timeline", () => {
+  const source = { ...createYouTubeTrack("M7lc1UVf-VE", "Mix"), duration: 60, markers: [{ id: "before", time: 5 }, { id: "start", time: 10 }, { id: "middle", title: "Solo", time: 15 }, { id: "end", time: 20 }, { id: "after", time: 25 }] };
+  const part = createYouTubeSegments(source, [{ title: "Part", start: 10, end: 20 }])[0];
+  expect(part.markers).toEqual([{ id: "start", time: 0 }, { id: "middle", title: "Solo", time: 5 }, { id: "end", time: 10 }]);
+  expect(source.markers[0].time).toBe(5);
+});

@@ -42,3 +42,13 @@ it("preserves source segment plans without generating songs or copying the sende
   expect(imported[0].hidden).toBeUndefined();
   expect(imported[0].youtubeStart).toBeUndefined();
 });
+
+it("round-trips named and unnamed markers and rejects malformed marker data", () => {
+  const markers = [{ id: "a", time: 0 }, { id: "b", title: "Chorus", time: 30.125 }];
+  expect(importLinkTracks(exportLinkTracks([{ ...video, markers }]))[0].markers).toEqual(markers);
+  for (const invalid of [[{ id: "a", time: -1 }], [{ id: "a", time: 999 }], [{ time: 0 }], [{ id: "a", title: 2, time: 0 }]]) {
+    const bundle = JSON.parse(exportLinkTracks([video]));
+    bundle.tracks[0].markers = invalid;
+    expect(() => importLinkTracks(JSON.stringify(bundle))).toThrow();
+  }
+});

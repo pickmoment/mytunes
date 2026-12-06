@@ -98,3 +98,16 @@ describe("shareable music URLs", () => {
     ]) expect(() => readSharePayload(JSON.stringify(packet))).toThrow();
   });
 });
+
+it("round-trips optional marker names in plain and dictionary payloads and share URLs", async () => {
+  const marked = { ...song, markers: [{ id: "a", time: 0 }, { id: "b", title: "Chorus", time: 5.25 }] };
+  for (const payload of sharePayloads([marked])) {
+    expect(readSharePayload(payload)[0].markers).toEqual([
+      expect.objectContaining({ time: 0 }), expect.objectContaining({ title: "Chorus", time: 5.25 }),
+    ]);
+  }
+  const url = new URL(await createShareUrl([marked], "https://example.com/"));
+  const restored = (await readShareHash(url.hash))[0];
+  expect(restored.markers?.[0].title).toBeUndefined();
+  expect(restored.markers?.[1]).toMatchObject({ title: "Chorus", time: 5.25 });
+});

@@ -64,3 +64,39 @@ it("uses the latest handlers, preserves key-repeat rules and cleans up on unmoun
   press(" ");
   expect(latest.toggle).toHaveBeenCalledOnce();
 });
+
+it("adds and navigates markers without key repeat, text-input, composition or modifier collisions", async () => {
+  const handlers = { ...actions, addMarker: vi.fn(), moveMarker: vi.fn() };
+  await act(async () => root.render(<Harness handlers={handlers} />));
+  press("m"); press("m", { repeat: true });
+  press("z"); press("x"); press("x", { repeat: true });
+  expect(handlers.addMarker).toHaveBeenCalledOnce();
+  expect(handlers.moveMarker.mock.calls).toEqual([[-1], [1]]);
+  press("m", { ctrlKey: true }); press("m", { isComposing: true });
+  container.querySelector("input")!.focus();
+  press("m"); press("z"); press("x");
+  expect(handlers.addMarker).toHaveBeenCalledOnce();
+  expect(handlers.moveMarker).toHaveBeenCalledTimes(2);
+});
+
+it("uses physical marker keys in Korean and IME modes while protecting typing and modified keys", async () => {
+  const handlers = { ...actions, addMarker: vi.fn(), moveMarker: vi.fn() };
+  await act(async () => root.render(<Harness handlers={handlers} />));
+  expect(press("ㅡ", { code: "KeyM" }).defaultPrevented).toBe(true);
+  press("Process", { code: "KeyM", isComposing: true });
+  press("Process", { code: "KeyM", isComposing: true, repeat: true });
+  press("Process", { code: "KeyZ", isComposing: true });
+  press("Process", { code: "KeyX", isComposing: true });
+  expect(handlers.addMarker).toHaveBeenCalledTimes(2);
+  expect(handlers.moveMarker.mock.calls).toEqual([[-1], [1]]);
+  press("m", { code: "KeyN" });
+  press("ㅡ", { code: "KeyM", ctrlKey: true });
+  press("ㅡ", { code: "KeyM", altKey: true });
+  press("ㅡ", { code: "KeyM", shiftKey: true });
+  container.querySelector("input")!.focus();
+  expect(press("ㅡ", { code: "KeyM", isComposing: true }).defaultPrevented).toBe(false);
+  press("Process", { code: "KeyZ", isComposing: true });
+  press("Process", { code: "KeyX", isComposing: true });
+  expect(handlers.addMarker).toHaveBeenCalledTimes(2);
+  expect(handlers.moveMarker).toHaveBeenCalledTimes(2);
+});

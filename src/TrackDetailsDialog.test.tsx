@@ -121,3 +121,22 @@ it("leaves the draft unchanged if video metadata fetching fails", async () => {
   expect(notify).toHaveBeenLastCalledWith("Network unavailable");
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("keeps marker edits through a metadata reset and saves markers separately from song metadata", async () => {
+  const onSaveMarkers = vi.fn(async () => true);
+  await act(async () => root.render(<TrackDetailsDialog track={track} tagSuggestions={[]} lyricsLoading={false} historySaving={false} close={close} notify={notify} onSave={onSave} onCheckLyrics={noop} onResetPlayCount={noop} onAddToPlaylist={noop} onRemove={noop} onSaveMarkers={onSaveMarkers} />));
+  const button = (text: string) => [...container.querySelectorAll("button")].find(button => button.textContent?.trim() === text)!;
+  await act(async () => button("마커 추가").click());
+  await act(async () => {
+    const input = container.querySelector<HTMLInputElement>('[aria-label="1번 마커 시간"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "5");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => resetButton().click());
+  expect(container.querySelector<HTMLInputElement>('[aria-label="1번 마커 시간"]')!.value).toBe("5");
+  expect(onSaveMarkers).not.toHaveBeenCalled();
+  await act(async () => button("마커 저장").click());
+  expect(onSaveMarkers).toHaveBeenCalledWith(track.id, [expect.objectContaining({ time: 5 })]);
+  expect(onSave).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+});

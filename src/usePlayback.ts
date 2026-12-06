@@ -1,3 +1,4 @@
+import { adjacentMarker, trackMarkers } from "./markers";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { ListeningHistory, Track } from "./types";
@@ -5,15 +6,17 @@ import { storage } from "./storage";
 import { YouTubeMedia } from "./youtube-media";
 import type { PlaybackMedia } from "./youtube-media";
 import { youtubeVideoId } from "./youtube";
-import { readPlaybackSession, writePlaybackSession } from "./playback-session";
+import { readPlaybackSession } from "./playback-session";
+import { usePlaybackSession } from "./usePlaybackSession";
+import type { ResumeOptions } from "./usePlaybackSession";
+import { useSleepTimer } from "./useSleepTimer";
+import { useSegmentLoop } from "./useSegmentLoop";
 
-type SegmentLoop = { trackId: string; start: number; end: number };
-type ResumeOptions = { position: number; counted: boolean };
 interface PlaybackOptions {
   ready?: boolean;
   tracksRef: RefObject<Track[]>;
   results: Track[];
-  notify: (message: string) => void;
+  notify: (message: string, duration?: number) => void;
   onRecord: (tracks: ListeningHistory[]) => void;
   onDuration: (id: string, duration: number) => void;
 }
@@ -27,20 +30,10 @@ export function usePlayback({
   onDuration,
 }: PlaybackOptions) {
   const [savedSession] = useState(readPlaybackSession);
-  const restored = useRef(false);
-  const lastSaved = useRef(0);
-  const lastCheckpoint = useRef(savedSession);
-  const pendingSeek = useRef<{ id: string; position: number } | null>(null);
   const [queue, setQueue] = useState<string[]>([]);
   const [currentId, setCurrentId] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(savedSession?.playbackRate ?? 1);
-  const [sleepDeadline, setSleepDeadline] = useState<number | null>(null);
-  const [sleepSeconds, setSleepSeconds] = useState(0);
-  const sleepPausedRef = useRef(false);
-  const [segmentLoop, setSegmentLoop] = useState<SegmentLoop | null>(null);
-  const segmentLoopRef = useRef(segmentLoop);
-  segmentLoopRef.current = segmentLoop;
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(savedSession?.volume ?? 0.7);
   const [muted, setMuted] = useState(savedSession?.muted ?? false);
@@ -49,76 +42,22 @@ export function usePlayback({
   const audioRef = useRef<HTMLAudioElement>(null);
   const [youtube, setYoutube] = useState<{ media: YouTubeMedia; videoId: string }>();
   const youtubeRef = useRef<YouTubeMedia | null>(null);
-  const getMedia = (): PlaybackMedia | null => youtubeRef.current ?? audioRef.current;
+  const getMedia = useCallback((): PlaybackMedia | null => youtubeRef.current ?? audioRef.current, []);
   const getMediaElement = useCallback((): PlaybackMedia | null => youtubeRef.current ?? audioRef.current, [youtube]);
   const playRequest = useRef(0);
   const playbackCounted = useRef(false);
   const previousUrl = useRef<string | undefined>(undefined);
   const getAudioElement = useCallback(() => audioRef.current, []);
-  const sessionState = useRef({ currentId, queue, volume, muted, playbackRate, shuffle, repeat });
-  sessionState.current = { currentId, queue, volume, muted, playbackRate, shuffle, repeat };
-  const saveCheckpoint = useCallback((force = false, override?: PlaybackMedia | null) => {
-    if (!restored.current) return;
-    const now = Date.now();
-    if (!force && now - lastSaved.current < 1000) return;
-    const state = sessionState.current;
-    const media = override ?? youtubeRef.current ?? audioRef.current;
-    const matching = !!state.currentId && media?.dataset.trackId === state.currentId;
-    const waiting = pendingSeek.current && pendingSeek.current.id === state.currentId ? pendingSeek.current.position : undefined;
-    const previous = lastCheckpoint.current && lastCheckpoint.current.currentId === state.currentId ? lastCheckpoint.current.position : 0;
-    const position = state.currentId ? waiting ?? (matching ? media.currentTime : previous) : 0;
-    const snapshot = {
-      version: 1 as const, ...state,
-      position: Number.isFinite(position) ? Math.max(0, position) : 0,
-      counted: !!state.currentId && playbackCounted.current,
-      ended: matching && media.ended,
-    };
-    lastSaved.current = now;
-    lastCheckpoint.current = snapshot;
-    writePlaybackSession(snapshot);
-  }, []);
-  const applyPendingSeek = () => {
-    const pending = pendingSeek.current, audio = audioRef.current;
-    if (!pending || !audio || audio.dataset.trackId !== pending.id || audio.readyState < 1 || !Number.isFinite(audio.duration)) return;
-    try {
-      audio.currentTime = Math.min(pending.position, Math.max(0, audio.duration - 0.05));
-      pendingSeek.current = null;
-      saveCheckpoint(true);
-    } catch { /* Some browsers need loadedmetadata before seeking. */ }
-  };
-  useEffect(() => {
-    if (!ready || restored.current) return;
-    const saved = savedSession;
-    const track = tracksRef.current.find(track => track.id === saved?.currentId);
-    const known = new Set(tracksRef.current.filter(track => !track.hidden).map(track => track.id));
-    const ids = (saved?.queue ?? []).filter(id => known.has(id));
-    if (!track) {
-      restored.current = true;
-      setQueue(ids);
-      return;
-    }
-    let active = true;
-    if (!ids.includes(track.id)) ids.unshift(track.id);
-    const position = saved!.ended ? 0 : Math.min(saved!.position, track.duration > 0 ? Math.max(0, track.duration - 0.05) : Infinity);
-    void startTrack(track.id, ids, { position, counted: !saved!.ended && saved!.counted }).then(() => {
-      if (active) restored.current = true;
-    });
-    return () => { active = false; };
-  }, [ready]);
-  useEffect(() => {
-    saveCheckpoint(true);
-  }, [currentId, queue, volume, muted, playbackRate, shuffle, repeat, youtube, saveCheckpoint]);
-  useEffect(() => {
-    const save = () => saveCheckpoint(true);
-    window.addEventListener("pagehide", save);
-    window.addEventListener("beforeunload", save);
-    document.addEventListener("visibilitychange", save);
-    return () => {
-      window.removeEventListener("pagehide", save);
-      window.removeEventListener("beforeunload", save);
-      document.removeEventListener("visibilitychange", save);
-    };
-  }, [saveCheckpoint]);
+  const { restored, pendingSeek, saveCheckpoint, applyPendingSeek } = usePlaybackSession({
+    ready, savedSession, tracksRef, audioRef, getMedia: getMediaElement, playbackCounted, setQueue, startTrack,
+    state: { currentId, queue, volume, muted, playbackRate, shuffle, repeat },
+  });
+  const { sleepDeadline, sleepSeconds, sleepPausedRef, setSleepTimer } = useSleepTimer(
+    getMedia, () => setPlaying(false), notify,
+  );
+  const { segmentLoop, applySegmentLoop, clearSegmentLoop, repeatSegmentLoop } = useSegmentLoop(
+    currentId, playing, getMedia, notify,
+  );
   useEffect(() => {
     const media = getMedia();
     if (media) {
@@ -141,98 +80,8 @@ export function usePlayback({
       if (previousUrl.current?.startsWith("blob:")) URL.revokeObjectURL(previousUrl.current);
     };
   }, [saveCheckpoint]);
-  useEffect(() => {
-    if (!sleepDeadline) return;
-    let fired = false;
-    const tick = () => {
-      if (fired) return;
-      const remaining = Math.max(
-        0,
-        Math.ceil((sleepDeadline - Date.now()) / 1000),
-      );
-      setSleepSeconds(remaining);
-      if (!remaining) {
-        fired = true;
-        sleepPausedRef.current = true;
-        getMedia()?.pause();
-        setPlaying(false);
-        setSleepDeadline(null);
-        notify("슬립 타이머가 끝나 음악을 일시정지했어요.");
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 1000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [sleepDeadline, notify]);
-  useEffect(() => {
-    if (!playing || !segmentLoop) return;
-    let frame = 0;
-    const monitor = () => {
-      const audio = getMedia();
-      if (
-        audio &&
-        audio.dataset.trackId === segmentLoop.trackId &&
-        audio.readyState >= 1 &&
-        (audio.currentTime >= segmentLoop.end ||
-          audio.currentTime < segmentLoop.start - 0.03)
-      ) {
-        audio.currentTime = segmentLoop.start;
-      }
-      frame = requestAnimationFrame(monitor);
-    };
-    frame = requestAnimationFrame(monitor);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, segmentLoop]);
-  function setSleepTimer(minutes: number | null) {
-    sleepPausedRef.current = false;
-    setSleepSeconds(minutes ? minutes * 60 : 0);
-    setSleepDeadline(minutes ? Date.now() + minutes * 60000 : null);
-    notify(
-      minutes
-        ? `${minutes}분 후 음악을 일시정지합니다.`
-        : "슬립 타이머를 해제했어요.",
-    );
-  }
-  function applySegmentLoop(start: number, end: number) {
-    const audio = getMedia();
-    if (
-      !currentId ||
-      !audio ||
-      !Number.isFinite(start) ||
-      !Number.isFinite(end) ||
-      !Number.isFinite(audio.duration) ||
-      start < 0 ||
-      end - start < 0.25 ||
-      end > audio.duration
-    ) {
-      notify(
-        "A와 B는 곡 안의 시점이어야 하고, B는 A보다 최소 0.25초 뒤여야 해요.",
-      );
-      return;
-    }
-    const loop = { trackId: currentId, start, end };
-    segmentLoopRef.current = loop;
-    setSegmentLoop(loop);
-    audio.currentTime = start;
-
-    notify("A–B 구간 반복을 설정했어요.");
-  }
   function handleEnded() {
-    if (sleepPausedRef.current) return;
-    const loop = segmentLoopRef.current,
-      audio = getMedia();
-    if (loop && audio && loop.trackId === audio.dataset.trackId) {
-      audio.currentTime = loop.start;
-
-      void audio
-        .play()
-        .catch(() => notify("재생 버튼을 눌러 구간 반복을 이어가세요."));
-      return;
-    }
+    if (sleepPausedRef.current || repeatSegmentLoop()) return;
     next(1, true);
   }
   async function startTrack(id: string, ids?: string[], resume?: ResumeOptions) {
@@ -243,8 +92,7 @@ export function usePlayback({
     const requestId = ++playRequest.current;
     sleepPausedRef.current = false;
     if (id !== getMedia()?.dataset.trackId) {
-      segmentLoopRef.current = null;
-      setSegmentLoop(null);
+      clearSegmentLoop();
     }
     if (ids) setQueue(ids);
     const active = getMedia();
@@ -429,9 +277,23 @@ export function usePlayback({
       audio.currentTime = Math.max(0, Math.min(time, audio.duration));
     saveCheckpoint(true);
   }
-  function clearSegmentLoop() {
-    segmentLoopRef.current = null;
-    setSegmentLoop(null);
+  function seekToMarker(time: number) {
+    const media = getMedia();
+    if (!media || media.dataset.trackId !== currentId || !Number.isFinite(time) ||
+      !Number.isFinite(media.duration) || media.duration <= 0 || time < 0 || time > media.duration) return;
+    // Marker navigation leaves A–B mode so its monitor cannot undo the jump.
+    clearSegmentLoop();
+    seekTo(time);
+    const markers = trackMarkers(tracksRef.current.find(track => track.id === currentId));
+    const index = markers.findIndex(marker => Math.abs(marker.time - time) < 0.001);
+    if (index >= 0) notify(markers[index].title?.trim() || `${index + 1}번 마커`, 2000);
+  }
+  function moveToMarker(direction: -1 | 1) {
+    const media = getMedia();
+    if (!media || media.dataset.trackId !== currentId) return;
+    const track = tracksRef.current.find(track => track.id === currentId);
+    const marker = adjacentMarker(trackMarkers(track), media.currentTime, direction);
+    if (marker) seekToMarker(marker.time);
   }
   function removeFromQueue(id: string) {
     setQueue((previous) => previous.filter((value) => value !== id));
@@ -530,6 +392,8 @@ export function usePlayback({
     togglePlayback,
     seekBy,
     seekTo,
+    seekToMarker,
+    moveToMarker,
     removeFromQueue,
     duration,
     volume,

@@ -1,3 +1,5 @@
+import { addTrackMarker, normalizeMarkerTitle, validateMarkers } from "./markers";
+import type { TrackMarker } from "./types";
 import type { ListeningHistory, Playlist, Track } from "./types";
 import { appendTracks, orderPlaylists, removeTracks } from "./playlists";
 import { getPlayCount } from "./library";
@@ -240,8 +242,13 @@ async function updateTrack(
     history.onsuccess = () => {
       if (!request.result) return;
       const previous = { ...request.result, ...history.result } as Track;
-      result = change(previous);
-      store.put(splitTrack(result).metadata);
+      try {
+        result = change(previous);
+        store.put(splitTrack(result).metadata);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
     };
     tx.oncomplete = () => resolve(result);
     tx.onerror = () => reject(transactionError(tx));
@@ -351,6 +358,17 @@ export const storage = {
   addTracks,
   patchTrack: (id: string, patch: TrackPatch) =>
     updateTrack(id, (previous) => ({ ...previous, ...patch })),
+  saveMarkers: (id: string, markers: TrackMarker[]) =>
+    updateTrack(id, previous => ({ ...previous, markers: validateMarkers(previous, markers) })),
+  renameMarker: (id: string, markerId: string, title: string) =>
+    updateTrack(id, previous => {
+      const name = normalizeMarkerTitle(title);
+      return { ...previous, markers: (previous.markers ?? []).map(marker => marker.id === markerId ? { ...marker, title: name } : marker) };
+    }),
+  deleteMarker: (id: string, markerId: string) =>
+    updateTrack(id, previous => ({ ...previous, markers: (previous.markers ?? []).filter(marker => marker.id !== markerId) })),
+  addMarker: (id: string, time: number) =>
+    updateTrack(id, previous => ({ ...previous, markers: addTrackMarker(previous, time) })),
   toggleFavorite: (id: string) =>
     updateTrack(id, (previous) => ({
       ...previous,

@@ -4,6 +4,8 @@ import type { Track, YouTubeSegment } from "./types";
 import { parseVideoTime, validateYouTubeSegments } from "./youtube-segments";
 import { formatTime } from "./library";
 import "./youtube-segments.css";
+import MarkerSelect from "./MarkerSelect";
+import { trackMarkers } from "./markers";
 
 type Row = { id: number; title: string; start: string; end: string };
 const timeText = (seconds: number) => String(seconds);
@@ -13,6 +15,7 @@ export default function YouTubeSegmentsEditor({ track, onSavePlan, onCreate }: {
   onCreate: (track: Track) => Promise<boolean>;
 }) {
   const initial = track.youtubeSegments ?? [];
+  const markers = trackMarkers(track);
   const sequence = useRef(Math.max(1, initial.length));
   const [rows, setRows] = useState<Row[]>(() => initial.length ? initial.map((part, id) => ({ id, title: part.title, start: timeText(part.start), end: timeText(part.end) })) : [{ id: 0, title: "", start: "0:00", end: "" }]);
   const [savedPlan, setSavedPlan] = useState<YouTubeSegment[]>(initial);
@@ -57,8 +60,8 @@ export default function YouTubeSegmentsEditor({ track, onSavePlan, onCreate }: {
         {rows.map((row, index) => (
           <div className="youtube-segment-row" key={row.id}>
             <label>곡 제목<input aria-label={`${index + 1}번 구간 제목`} maxLength={300} value={row.title} placeholder={`구간 ${index + 1} 제목`} onChange={event => update(row.id, "title", event.target.value)} /></label>
-            <label>시작<input aria-label={`${index + 1}번 구간 시작`} value={row.start} placeholder="0:00" onChange={event => update(row.id, "start", event.target.value)} /></label>
-            <label>끝<input aria-label={`${index + 1}번 구간 끝`} value={row.end} placeholder="3:30" onChange={event => update(row.id, "end", event.target.value)} /></label>
+            <label>시작<input aria-label={`${index + 1}번 구간 시작`} value={row.start} placeholder="0:00" onChange={event => update(row.id, "start", event.target.value)} /><MarkerSelect label={`${index + 1}번 구간 시작 마커`} markers={markers} onSelect={time => update(row.id, "start", String(time))} /></label>
+            <label>끝<input aria-label={`${index + 1}번 구간 끝`} value={row.end} placeholder="3:30" onChange={event => update(row.id, "end", event.target.value)} /><MarkerSelect label={`${index + 1}번 구간 끝 마커`} markers={markers} onSelect={time => update(row.id, "end", String(time))} /></label>
             <button type="button" className="icon-button" aria-label={`${index + 1}번 구간 삭제`} onClick={() => { setRows(previous => previous.filter(item => item.id !== row.id)); clearFeedback(); }}><Trash2 size={14} /></button>
           </div>
         ))}

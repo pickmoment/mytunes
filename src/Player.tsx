@@ -2,6 +2,7 @@ import {
   Activity,
   Heart,
   ListMusic,
+  MapPinPlus,
   PictureInPicture2,
   PanelBottom,
   Pause,
@@ -24,6 +25,8 @@ import { Cover, IconButton } from "./ui";
 import { formatTime } from "./library";
 import LyricsIcon from "./LyricsIcon";
 import PlaybackSpeed from "./PlaybackSpeed";
+import MarkerControls from "./MarkerControls";
+import { trackMarkers } from "./markers";
 import PlayerWaveform from "./PlayerWaveform";
 import type { YouTubePlayerControls } from "./YouTubePlayer";
 const YouTubePlayer = lazy(() => import("./YouTubePlayer"));
@@ -36,6 +39,9 @@ interface PlayerProps {
   lyricsOpen: boolean;
   queueOpen: boolean;
   onFavorite: (track: Track) => void;
+  onAddMarker: (id: string, time: number) => Promise<boolean>;
+  onDeleteMarker: (id: string, markerId: string) => Promise<boolean>;
+  onRenameMarker: (id: string, markerId: string, title: string) => Promise<boolean>;
   setLyricsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setQueueOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -47,6 +53,9 @@ export default function Player({
   lyricsOpen,
   queueOpen,
   onFavorite,
+  onAddMarker,
+  onDeleteMarker,
+  onRenameMarker,
   setLyricsOpen,
   setQueueOpen,
 }: PlayerProps) {
@@ -80,6 +89,8 @@ export default function Player({
   const youtubeDockTarget = useRef<HTMLDivElement>(null);
   const youtubeControls = useRef<YouTubePlayerControls | null>(null);
   const [youtubeDocked, setYoutubeDocked] = useState(false);
+  const [markerSaving, setMarkerSaving] = useState(false);
+  const markerBusy = useRef(false);
   const position = useAudioPosition(getMediaElement);
   const coverColors = useCoverColors(current, theme);
   return (
@@ -205,6 +216,13 @@ export default function Player({
             >
               {repeat === 2 ? <Repeat1 size={16} /> : <Repeat size={16} />}
             </IconButton>
+            <IconButton label="현재 위치에 마커 추가" title="현재 위치에 마커 추가 · M" className="quick-marker" disabled={!current || markerSaving} onClick={async () => {
+              const media = getMediaElement();
+              if (!current || media?.dataset.trackId !== current.id || markerBusy.current) return;
+              markerBusy.current = true; setMarkerSaving(true);
+              try { await onAddMarker(current.id, media.currentTime); }
+              finally { markerBusy.current = false; setMarkerSaving(false); }
+            }}><MapPinPlus size={16} /></IconButton>
           </div>
           <div className="progress-control">
             <PlaybackSpeed
@@ -221,8 +239,13 @@ export default function Player({
               }}
               trackId={current?.id}
               duration={duration}
+              markers={trackMarkers(current)}
               getPosition={() => getMediaElement()?.currentTime ?? 0}
             />
+            <MarkerControls key={current?.id ?? "none"} track={current} position={position}
+              getPosition={() => getMediaElement()?.dataset.trackId === current?.id ? getMediaElement()?.currentTime ?? null : null}
+              onSeek={playback.seekToMarker} onMove={playback.moveToMarker}
+              onAdd={onAddMarker} onDelete={onDeleteMarker} onRename={onRenameMarker} />
             <span>{formatTime(position)}</span>
             <input
               aria-label="재생 위치"

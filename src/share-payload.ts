@@ -9,7 +9,7 @@ const tooLarge = () => new Error("공유 목록이 너무 커요. 곡 수를 줄
 
 // Version 2: [string dictionary, track tuples]. Tuple fields:
 // URL/video ID, title, artist, album, genre, tags, year, BPM, duration,
-// artwork URL, favorite (1), segment start, segment end, saved segment tuples.
+// artwork URL, favorite (1), segment start, segment end, saved segment tuples, marker tuples.
 // Only text slots may contain numeric dictionary references.
 export function sharePayloads(tracks: Track[]): string[] {
   if (tracks.length > 10000) throw tooLarge();
@@ -24,6 +24,7 @@ export function sharePayloads(tracks: Track[]): string[] {
       track.artwork && !track.artwork.startsWith("data:") ? track.artwork : null,
       track.favorite ? 1 : null, track.youtubeStart ?? null, track.youtubeEnd ?? null,
       track.youtubeSegments?.map(part => [part.title, part.start, part.end]) ?? null,
+      track.markers?.length ? track.markers.map(marker => [marker.title ?? null, marker.time]) : null,
     ];
     while (row.at(-1) === null) row.pop();
     return row;
@@ -66,12 +67,13 @@ export function readSharePayload(payload: string): Track[] {
     return value;
   };
   const tracks = rows.map(row => {
-    if (!Array.isArray(row) || row.length < 1 || row.length > 14) throw invalid();
+    if (!Array.isArray(row) || row.length < 1 || row.length > 15) throw invalid();
     const ref = text(row[0], false)!;
     const youtube = videoIdPattern.test(ref);
     if (row[5] != null && (!Array.isArray(row[5]) || row[5].length > 100)) throw invalid();
     if (row[10] != null && row[10] !== 1) throw invalid();
     if (row[13] != null && (!Array.isArray(row[13]) || row[13].length > 100)) throw invalid();
+    if (row[14] != null && (!Array.isArray(row[14]) || row[14].length > 100)) throw invalid();
     return {
       source: youtube ? "youtube" : "url",
       url: youtube ? `https://www.youtube.com/watch?v=${ref}` : ref,
@@ -79,6 +81,12 @@ export function readSharePayload(payload: string): Track[] {
       tags: row[5]?.map((tag: unknown) => text(tag, false)), year: number(row[6]), bpm: number(row[7]),
       duration: number(row[8]), artwork: text(row[9]), favorite: row[10] === 1,
       youtubeStart: number(row[11]), youtubeEnd: number(row[12]),
+      markers: row[14]?.map((marker: unknown) => {
+        if (!Array.isArray(marker) || marker.length !== 2) throw invalid();
+        const title = text(marker[0]), time = number(marker[1]);
+        if (time === undefined) throw invalid();
+        return { id: crypto.randomUUID(), title, time };
+      }),
       youtubeSegments: row[13]?.map((part: unknown) => {
         if (!Array.isArray(part) || part.length !== 3) throw invalid();
         const title = text(part[0], false), start = number(part[1]), end = number(part[2]);

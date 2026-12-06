@@ -52,18 +52,18 @@ import { useLibraryView } from "./useLibraryView";
 import { usePlayerShortcuts } from "./usePlayerShortcuts";
 import LibraryToolbar from "./LibraryToolbar";
 import SelectionToolbar from "./SelectionToolbar";
+import { useAppDialogs } from "./useAppDialogs";
+import { useTrackDeletion } from "./useTrackDeletion";
 
 const DeleteTracksDialog = lazy(() => import("./DeleteTracksDialog"));
 const SharedLinksDialog = lazy(() => import("./SharedLinksDialog"));
 const ExportLinksDialog = lazy(() => import("./ExportLinksDialog"));
-type Modal =
-  "add" | "playlist" | "about" | "theme" | "rename-playlist" | "tags" | "export-links" | null;
 export default function App() {
   const { typography, selectTypography } = useTypography();
   const { theme, selectTheme } = useTheme();
   const currentTheme = themes.find((t) => t.id === theme)!;
-  const [toast, setToast] = useState("");
-  const notify = useCallback((message: string) => setToast(message), []);
+  const [toast, setToast] = useState<{ message: string; duration: number } | null>(null);
+  const notify = useCallback((message: string, duration = 6500) => setToast({ message, duration }), []);
   const library = useLibrary(notify);
   const {
     tracks,
@@ -78,29 +78,7 @@ export default function App() {
   } = library;
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [addTab, setAddTab] = useState<"file" | "url">("file");
-  const [modal, setModal] = useState<Modal>(null);
-  const [editing, setEditing] = useState<Track | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteTargets, setDeleteTargets] = useState<Track[] | null>(null);
-  const [deletionError, setDeletionError] = useState("");
-  const deletionBusy = useRef(false);
-  const [sharedHash, setSharedHash] = useState<string | null>(() => new URLSearchParams(window.location.hash.slice(1)).has("share") ? window.location.hash : null);
-  useEffect(() => {
-    const receive = () => {
-      const hash = window.location.hash;
-      const shared = new URLSearchParams(hash.slice(1)).has("share");
-      setSharedHash(shared ? hash : null);
-      if (shared) { setModal(null); setEditing(null); }
-    };
-    window.addEventListener("hashchange", receive);
-    return () => window.removeEventListener("hashchange", receive);
-  }, []);
-  const closeShared = useCallback(() => {
-    setSharedHash(null);
-    const hash = new URLSearchParams(window.location.hash.slice(1));
-    hash.delete("share");
-    history.replaceState(null, "", window.location.pathname + window.location.search + (hash.size ? `#${hash}` : ""));
-  }, []);
+  const { modal, editing, sharedHash, setModal, setEditing, closeModal, closeEdit, closeShared, closeDeletedTrack } = useAppDialogs();
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -134,8 +112,6 @@ export default function App() {
     () => normalizeTags(tracks.flatMap((track) => track.tags ?? [])),
     [tracks],
   );
-  const closeModal = useCallback(() => setModal(null), []);
-  const closeEdit = useCallback(() => setEditing(null), []);
 
   const playlistManager = usePlaylistManager({
     playlists,
@@ -147,7 +123,6 @@ export default function App() {
     closeModal,
     notify,
     onOpenComposer: () => {
-      setEditing(null);
       setSidebarOpen(false);
       setModal("playlist");
     },
@@ -192,11 +167,16 @@ export default function App() {
     toggle: togglePlayback,
     seek: seekBy,
     skip: next,
+    addMarker: () => {
+      const media = playback.getMediaElement();
+      if (currentId && media?.dataset.trackId === currentId) void addMarkerAt(currentId, media.currentTime);
+    },
+    moveMarker: playback.moveToMarker,
   });
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 6500);
+    const timer = setTimeout(() => setToast(null), toast.duration);
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
@@ -209,6 +189,12 @@ export default function App() {
       void loadTrackLyrics(track);
   }, [lyricsOpen, currentId]);
 
+  async function addMarkerAt(id: string, time: number) {
+    const saved = await library.addMarker(id, time);
+    if (saved) notify("현재 위치에 마커를 추가했어요. M 추가 · Z 이전 · X 다음");
+    return saved;
+  }
+
   async function manageListeningHistory(action: "remove" | "reset", ids: string[]) {
     const saved = await library.manageListeningHistory(action, ids);
     if (saved && action === "remove") {
@@ -217,39 +203,9 @@ export default function App() {
     }
   }
 
-  async function removeLibraryTracks(targets: Track[]) {
-    if (!targets.length || deletionBusy.current) return;
-    if (playlistWriteBusy.current) {
-      notify("플레이리스트 작업이 끝난 뒤 다시 삭제해 주세요.");
-      return;
-    }
-    const ids = [...new Set(targets.map(track => track.id))];
-    setDeletionError("");
-    deletionBusy.current = true;
-    playlistWriteBusy.current = true;
-    setDeleting(true);
-    try {
-      await library.deleteTracks(ids);
-      const removed = new Set(ids);
-      ids.forEach(id => playback.removeFromQueue(id));
-      setPlaylists(previous => previous.map(list => ({ ...list, trackIds: list.trackIds.filter(id => !removed.has(id)) })));
-      setSelectedTrackIds(previous => previous.filter(id => !removed.has(id)));
-      setEditing(previous => previous && removed.has(previous.id) ? null : previous);
-      setDeleteTargets(null);
-      notify(`${ids.length}곡을 라이브러리에서 삭제했어요.`);
-    } catch {
-      setDeletionError("삭제하지 못했습니다. 선택한 곡은 유지됩니다. 다시 시도해 주세요.");
-    } finally {
-      deletionBusy.current = false;
-      playlistWriteBusy.current = false;
-      setDeleting(false);
-    }
-  }
-  function requestDeleteTracks(targets: Track[]) {
-    if (deletionBusy.current || !targets.length) return;
-    setDeletionError("");
-    setDeleteTargets([...new Map(targets.map(track => [track.id, track])).values()]);
-  }
+  const { deleteTargets, deleting, deletionError, requestDeleteTracks, closeDeletion, confirmDeletion } = useTrackDeletion({
+    library, playback, playlistWriteBusy, setPlaylists, setSelectedTrackIds, closeDeletedTrack, notify,
+  });
   async function removeTrack(track: Track) { requestDeleteTracks([track]); }
   function chooseSongsForPlaylist() {
     if (!selectedPlaylist) return;
@@ -636,6 +592,9 @@ export default function App() {
         lyricsOpen={lyricsOpen}
         queueOpen={queueOpen}
         onFavorite={(track) => void toggleFavorite(track)}
+        onAddMarker={addMarkerAt}
+        onDeleteMarker={library.deleteMarker}
+        onRenameMarker={library.renameMarker}
         setLyricsOpen={setLyricsOpen}
         setQueueOpen={setQueueOpen}
       />
@@ -651,7 +610,7 @@ export default function App() {
       <PlaylistComposerDialog open={modal === "playlist"} manager={playlistManager}
         playlists={playlists} tracksById={tracksById} closeModal={closeModal} />
       <AboutDialog open={modal === "about"} closeModal={closeModal} />
-      {deleteTargets && <Suspense fallback={null}><DeleteTracksDialog tracks={deleteTargets} deleting={deleting} error={deletionError} onConfirm={() => void removeLibraryTracks(deleteTargets)} close={() => { if (!deletionBusy.current) setDeleteTargets(null); }} /></Suspense>}
+      {deleteTargets && <Suspense fallback={null}><DeleteTracksDialog tracks={deleteTargets} deleting={deleting} error={deletionError} onConfirm={() => void confirmDeletion()} close={closeDeletion} /></Suspense>}
       {editing && (
         <Suspense fallback={null}><TrackDetailsDialog
           key={editing.id}
@@ -663,6 +622,9 @@ export default function App() {
           close={closeEdit}
           notify={notify}
           onSave={(id, patch) => library.patchTrack(id, patch)}
+          onSaveMarkers={library.saveMarkers}
+          getPosition={editing.id === currentId ? () => playback.getMediaElement()?.currentTime ?? null : undefined}
+          onSeekMarker={editing.id === currentId ? playback.seekToMarker : undefined}
           onCheckLyrics={loadTrackLyrics}
           onCreateSegments={library.addYouTubeSegments}
           onSaveSegmentPlan={library.saveYouTubeSegmentPlan}
@@ -692,8 +654,8 @@ export default function App() {
           <span className="toast-icon">
             <Check size={15} />
           </span>
-          <span>{toast}</span>
-          <IconButton label="알림 닫기" onClick={() => setToast("")}>
+          <span>{toast.message}</span>
+          <IconButton label="알림 닫기" onClick={() => setToast(null)}>
             <X size={16} />
           </IconButton>
         </div>
