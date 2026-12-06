@@ -7,11 +7,12 @@ import { drawFountain } from "./fountain";
 import { drawFireworks } from "./fireworks";
 import { drawRain } from "./rain";
 import { drawHifi } from "./hifi";
+import { drawNeko } from "./neko";
 import { isLightTheme, parseTheme } from "./theme";
 
-const modes = ["fireworks", "fountain", "rain", "hifi", "off"] as const;
+const modes = ["fireworks", "fountain", "rain", "hifi", "neko", "off"] as const;
 type Mode = (typeof modes)[number];
-const modeNames = { fireworks: "불꽃", fountain: "분수", rain: "빗방울", hifi: "하이파이", off: "꺼짐" };
+const modeNames = { fireworks: "불꽃", fountain: "분수", rain: "빗방울", hifi: "하이파이", neko: "네코", off: "꺼짐" };
 const MODE_KEY = "mytunes-visualization-mode";
 
 type Waveform = Groove & { stereo?: [Groove, Groove] };
@@ -73,6 +74,7 @@ export default function PlayerWaveform({
     try {
       const saved = localStorage.getItem(MODE_KEY);
       if (saved === "laser") return "hifi";
+      if (saved === "dancer") return "neko";
       return modes.includes(saved as Mode) ? (saved as Mode) : "fireworks";
     } catch {
       return "fireworks";
@@ -166,7 +168,7 @@ export default function PlayerWaveform({
       const scale = muted || !volume ? 0 : Math.sqrt(volume);
       const left = waveform?.stereo?.[0] ?? waveform;
       const right = waveform?.stereo?.[1] ?? waveform;
-      const render = mode === "hifi" ? drawHifi : mode === "rain" ? drawRain : mode === "fountain" ? drawFountain : drawFireworks;
+      const render = mode === "neko" ? drawNeko : mode === "hifi" ? drawHifi : mode === "rain" ? drawRain : mode === "fountain" ? drawFountain : drawFireworks;
       render({ context, left, right, time: now, width, height, color, scale, light });
       if (playing) frame = requestAnimationFrame(draw);
     };
