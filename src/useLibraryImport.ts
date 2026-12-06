@@ -6,6 +6,7 @@ import { isAudioFile } from "./library";
 import { clearInvalidBpm, needsBpmRepair } from "./bpm-policy";
 import { storage } from "./storage";
 import { AppError } from "./app-errors";
+import { createYouTubeTrack, isYouTubeHost, readYouTubeMetadata, youtubeVideoId } from "./youtube";
 import type { Library } from "./useLibrary";
 
 interface LibraryImportOptions {
@@ -121,18 +122,19 @@ export function useLibraryImport({
       );
       return;
     }
-    if (tracksRef.current.some((t) => t.url === url.href)) {
+    const videoId = youtubeVideoId(url.href);
+    if (isYouTubeHost(url.hostname) && !videoId) {
+      setUrlError("개별 YouTube 영상 주소를 입력해 주세요. 재생목록·채널 주소는 지원하지 않아요.");
+      return;
+    }
+    if (tracksRef.current.some((t) => videoId
+      ? t.source === "youtube" && youtubeVideoId(t.url || "") === videoId
+      : t.url === url.href)) {
       setUrlError("이미 라이브러리에 추가한 링크입니다.");
       return;
     }
-    if (
-      /(^|\.)(youtube\.com|youtu\.be|spotify\.com|soundcloud\.com)$/.test(
-        url.hostname,
-      )
-    ) {
-      setUrlError(
-        "서비스 페이지가 아닌 MP3, WAV 등의 직접 음악 파일 주소가 필요해요.",
-      );
+    if (/(^|\.)(spotify\.com|soundcloud\.com)$/.test(url.hostname)) {
+      setUrlError("YouTube 영상 또는 MP3, WAV 등의 직접 음악 파일 주소가 필요해요.");
       return;
     }
     busyRef.current = true;
@@ -147,6 +149,20 @@ export function useLibraryImport({
       /* Keep the encoded name. */
     }
     try {
+      if (videoId) {
+        setBusy("YouTube 영상 정보를 가져오고 있어요");
+        const metadata = await readYouTubeMetadata(videoId).catch(() => undefined);
+        const track = createYouTubeTrack(videoId, urlTitle, metadata);
+        if (await addTrack(track)) {
+          closeModal();
+          setUrlInput("");
+          setUrlTitle("");
+          notify(metadata
+            ? "YouTube 제목·채널명·썸네일을 가져와 추가했어요."
+            : "YouTube 링크를 추가했어요. 영상 정보는 읽지 못했지만, 곡 정보에서 다시 가져올 수 있어요.");
+        }
+        return;
+      }
       let blob: Blob | undefined;
       let track: Track;
       try {

@@ -12,7 +12,7 @@ export interface Track {
   bpmSource?: "tag" | "analysis" | "manual";
   bpmRepairPending?: boolean;
   duration: number;
-  source: "local" | "url" | "demo";
+  source: "local" | "url" | "demo" | "youtube";
   url?: string;
   blob?: Blob;
   artwork?: string;

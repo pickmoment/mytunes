@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Moon, Repeat2, RotateCcw, X } from "lucide-react";
 import { formatTime } from "./library";
 type Props = {
+  youtube?: boolean;
   rate: number;
   onChange: (rate: number) => void;
   sleepSeconds: number;
@@ -15,6 +16,7 @@ type Props = {
   getPosition: () => number;
 };
 export default function PlaybackSpeed({
+  youtube = false,
   rate,
   onChange,
   sleepSeconds,
@@ -151,7 +153,7 @@ export default function PlaybackSpeed({
                 <RotateCcw size={12} />
                 기본 속도로
               </button>
-              <p>음높이는 유지하고, 템포만 바꿔요.</p>
+              <p>{youtube ? "영상이 지원하는 가장 가까운 속도로 재생해요." : "음높이는 유지하고, 템포만 바꿔요."}</p>
             </>
           ) : mode === "sleep" ? (
             <>

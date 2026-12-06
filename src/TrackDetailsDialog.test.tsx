@@ -3,10 +3,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TrackDetailsDialog from "./TrackDetailsDialog";
+import { readYouTubeMetadata } from "./youtube";
 import { readInitialTrackInfo } from "./audio";
 import type { InitialTrackInfo, Track } from "./types";
 
 vi.mock("./audio", () => ({ readInitialTrackInfo: vi.fn() }));
+vi.mock("./youtube", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./youtube")>(),
+  readYouTubeMetadata: vi.fn(),
+}));
 const track: Track = {
   id: "one", title: "Edited", artist: "Artist", album: "", genre: "",
   bpm: 120, bpmSource: "manual", tags: ["Keep"], duration: 12,
@@ -75,4 +80,44 @@ it("preserves typed input while live track metadata and history update", async (
   await act(async () => render({ ...track, title: "Background update", playCount: 5 }));
   expect(container.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("Unsaved title");
   expect(container.textContent).toContain("5회 재생");
+});
+
+const video: Track = { ...track, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE" };
+function refreshVideo() {
+  return [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "YouTube 정보 가져오기")!;
+}
+it("stages metadata for an existing video and preserves unrelated form edits until save", async () => {
+  vi.mocked(readYouTubeMetadata).mockResolvedValue({ title: "Video title", artist: "Channel", artwork: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" });
+  await act(async () => render(video));
+  await act(async () => {
+    const input = container.querySelector<HTMLInputElement>('[name="tags"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Unsaved tag");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  container.querySelector<HTMLInputElement>('[name="album"]')!.value = "Unsaved album";
+  await act(async () => refreshVideo().click());
+  expect(container.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("Video title");
+  expect(container.querySelector<HTMLInputElement>('[name="artist"]')!.value).toBe("Channel");
+  expect(container.querySelector<HTMLInputElement>('[name="album"]')!.value).toBe("Unsaved album");
+  expect(onSave).not.toHaveBeenCalled();
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(onSave).toHaveBeenCalledWith("one", expect.objectContaining({ title: "Video title", artist: "Channel", artwork: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg", album: "Unsaved album", tags: ["Unsaved tag"], initialInfo: expect.objectContaining({ title: "Video title", artist: "Channel" }) }));
+});
+it("keeps edits made while a video metadata request is pending", async () => {
+  let finish!: (metadata: {title: string; artist: string}) => void;
+  vi.mocked(readYouTubeMetadata).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await act(async () => render(video));
+  await act(async () => refreshVideo().click());
+  container.querySelector<HTMLInputElement>('[name="title"]')!.value = "Typed during request";
+  await act(async () => finish({ title: "Fetched title", artist: "Channel" }));
+  expect(container.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("Typed during request");
+  expect(container.querySelector<HTMLInputElement>('[name="artist"]')!.value).toBe("Channel");
+});
+it("leaves the draft unchanged if video metadata fetching fails", async () => {
+  vi.mocked(readYouTubeMetadata).mockRejectedValueOnce(new Error("Network unavailable"));
+  await act(async () => render(video));
+  await act(async () => refreshVideo().click());
+  expect(container.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("Edited");
+  expect(notify).toHaveBeenLastCalledWith("Network unavailable");
+  expect(onSave).not.toHaveBeenCalled();
 });

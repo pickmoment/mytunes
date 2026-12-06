@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { ListeningHistory, Track } from "./types";
 import { storage } from "./storage";
+import { YouTubeMedia } from "./youtube-media";
+import type { PlaybackMedia } from "./youtube-media";
+import { youtubeVideoId } from "./youtube";
 
 type SegmentLoop = { trackId: string; start: number; end: number };
 interface PlaybackOptions {
@@ -35,27 +38,30 @@ export function usePlayback({
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<0 | 1 | 2>(0);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const [youtube, setYoutube] = useState<{ media: YouTubeMedia; videoId: string }>();
+  const youtubeRef = useRef<YouTubeMedia | null>(null);
+  const getMedia = (): PlaybackMedia | null => youtubeRef.current ?? audioRef.current;
+  const getMediaElement = useCallback((): PlaybackMedia | null => youtubeRef.current ?? audioRef.current, [youtube]);
   const playRequest = useRef(0);
   const playbackCounted = useRef(false);
   const previousUrl = useRef<string | undefined>(undefined);
   const getAudioElement = useCallback(() => audioRef.current, []);
   useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = volume;
-      audioRef.current.muted = muted;
+    const media = getMedia();
+    if (media) {
+      media.volume = volume;
+      media.muted = muted;
     }
-  }, [volume, muted]);
+  }, [volume, muted, youtube]);
   useEffect(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.defaultPlaybackRate = playbackRate;
-      audio.playbackRate = playbackRate;
-      audio.preservesPitch = true;
-    }
-  }, [playbackRate]);
+    const media = getMedia();
+    if (media) media.playbackRate = playbackRate;
+    if (audioRef.current) audioRef.current.preservesPitch = true;
+  }, [playbackRate, youtube]);
   useEffect(
     () => () => {
       ++playRequest.current;
+      youtubeRef.current?.pause();
       if (previousUrl.current?.startsWith("blob:"))
         URL.revokeObjectURL(previousUrl.current);
     },
@@ -74,7 +80,8 @@ export function usePlayback({
       if (!remaining) {
         fired = true;
         sleepPausedRef.current = true;
-        audioRef.current?.pause();
+        getMedia()?.pause();
+        setPlaying(false);
         setSleepDeadline(null);
         notify("슬립 타이머가 끝나 음악을 일시정지했어요.");
       }
@@ -91,7 +98,7 @@ export function usePlayback({
     if (!playing || !segmentLoop) return;
     let frame = 0;
     const monitor = () => {
-      const audio = audioRef.current;
+      const audio = getMedia();
       if (
         audio &&
         audio.dataset.trackId === segmentLoop.trackId &&
@@ -117,7 +124,7 @@ export function usePlayback({
     );
   }
   function applySegmentLoop(start: number, end: number) {
-    const audio = audioRef.current;
+    const audio = getMedia();
     if (
       !currentId ||
       !audio ||
@@ -143,7 +150,7 @@ export function usePlayback({
   function handleEnded() {
     if (sleepPausedRef.current) return;
     const loop = segmentLoopRef.current,
-      audio = audioRef.current;
+      audio = getMedia();
     if (loop && audio && loop.trackId === audio.dataset.trackId) {
       audio.currentTime = loop.start;
 
@@ -160,21 +167,47 @@ export function usePlayback({
     if (!track || !audio) return;
     const requestId = ++playRequest.current;
     sleepPausedRef.current = false;
-    if (id !== audio.dataset.trackId) {
+    if (id !== getMedia()?.dataset.trackId) {
       segmentLoopRef.current = null;
       setSegmentLoop(null);
     }
     if (ids) setQueue(ids);
-    if (id === audio.dataset.trackId && audio.src) {
-      if (audio.ended) playbackCounted.current = false;
+    const active = getMedia();
+    if (id === active?.dataset.trackId && (youtubeRef.current || audio.src)) {
+      if (active.ended) playbackCounted.current = false;
       try {
-        await audio.play();
+        await active.play();
       } catch {
         notify("재생하지 못했습니다. 음악 파일 형식이나 링크를 확인해 주세요.");
       }
       return;
     }
-    audio.pause();
+    active?.pause();
+    setPlaying(false);
+    youtubeRef.current = null;
+    setYoutube(undefined);
+    if (track.source === "youtube") {
+      const videoId = youtubeVideoId(track.url || "");
+      if (!videoId) {
+        notify("올바른 YouTube 영상 주소가 아닙니다. 링크를 다시 추가해 주세요.");
+        return;
+      }
+      audio.removeAttribute("src");
+      delete audio.dataset.trackId;
+      audio.load();
+      if (previousUrl.current?.startsWith("blob:")) URL.revokeObjectURL(previousUrl.current);
+      previousUrl.current = undefined;
+      const media = new YouTubeMedia(id);
+      media.volume = volume;
+      media.muted = muted;
+      media.playbackRate = playbackRate;
+      youtubeRef.current = media;
+      setYoutube({ media, videoId });
+      setCurrentId(id);
+      setDuration(track.duration);
+      playbackCounted.current = false;
+      return;
+    }
     let blob: Blob | undefined;
     try {
       blob =
@@ -223,7 +256,7 @@ export function usePlayback({
     }
   }
   async function recordPlayback() {
-    const audio = audioRef.current;
+    const audio = getMedia();
     const id = audio?.dataset.trackId;
     if (
       !id ||
@@ -258,11 +291,11 @@ export function usePlayback({
     const ids = queue.filter((id) => availableIds.has(id));
     if (!ids.length) return;
     if (ended && repeat === 2) {
-      if (audioRef.current) {
+      const media = getMedia();
+      if (media) {
         playbackCounted.current = false;
-        audioRef.current.currentTime = 0;
-        void audioRef.current
-          .play()
+        media.currentTime = 0;
+        void media.play()
           .catch(() => notify("재생 버튼을 눌러 다시 시작해 주세요."));
       }
       return;
@@ -283,7 +316,7 @@ export function usePlayback({
   }
   function togglePlayback() {
     sleepPausedRef.current = false;
-    const audio = audioRef.current;
+    const audio = getMedia();
     if (!currentId) {
       playResults();
       return;
@@ -298,13 +331,13 @@ export function usePlayback({
       });
   }
   function seekBy(delta: number) {
-    const audio = audioRef.current;
-    if (!audio?.src || !Number.isFinite(audio.duration)) return;
+    const audio = getMedia();
+    if (!audio?.dataset.trackId || !Number.isFinite(audio.duration)) return;
     seekTo(audio.currentTime + delta);
   }
 
   function seekTo(time: number) {
-    const audio = audioRef.current;
+    const audio = getMedia();
     if (audio && Number.isFinite(time) && Number.isFinite(audio.duration))
       audio.currentTime = Math.max(0, Math.min(time, audio.duration));
   }
@@ -314,12 +347,15 @@ export function usePlayback({
   }
   function removeFromQueue(id: string) {
     setQueue((previous) => previous.filter((value) => value !== id));
-    if (audioRef.current?.dataset.trackId === id) {
+    if (getMedia()?.dataset.trackId === id) {
       ++playRequest.current;
-      audioRef.current.pause();
-      audioRef.current.removeAttribute("src");
-      delete audioRef.current.dataset.trackId;
-      audioRef.current.load();
+      getMedia()?.pause();
+      youtubeRef.current = null;
+      setYoutube(undefined);
+      audioRef.current?.removeAttribute("src");
+      if (audioRef.current) delete audioRef.current.dataset.trackId;
+      audioRef.current?.load();
+      setPlaying(false);
       if (previousUrl.current?.startsWith("blob:"))
         URL.revokeObjectURL(previousUrl.current);
       previousUrl.current = undefined;
@@ -328,28 +364,62 @@ export function usePlayback({
       setDuration(0);
     }
   }
-  const audioEvents = {
+  const mediaEvents = {
     onPlay: () => setPlaying(true),
     onPlaying: () => void recordPlayback(),
     onPause: () => setPlaying(false),
     onDurationChange: () => {
-      const audio = audioRef.current;
+      const audio = getMedia();
       const value = audio?.duration;
       if (value && Number.isFinite(value)) {
         setDuration(value);
         if (audio.dataset.trackId) onDuration(audio.dataset.trackId, value);
       }
     },
-    onEnded: handleEnded,
+    onEnded: () => {
+      setPlaying(false);
+      handleEnded();
+    },
     onError: () => {
       setPlaying(false);
-      if (audioRef.current?.getAttribute("src"))
-        notify(
-          "이 음악을 재생할 수 없습니다. 지원 형식이나 링크 서버의 접근 권한을 확인해 주세요.",
-        );
+      if (youtubeRef.current?.errorMessage) notify(youtubeRef.current.errorMessage);
+      else if (audioRef.current?.getAttribute("src"))
+        notify("이 음악을 재생할 수 없습니다. 지원 형식이나 링크 서버의 접근 권한을 확인해 주세요.");
     },
   };
+  const latestEvents = useRef(mediaEvents);
+  latestEvents.current = mediaEvents;
+  useEffect(() => {
+    const media = youtube?.media;
+    if (!media) return;
+    const bindings = {
+      play: () => latestEvents.current.onPlay(),
+      playing: () => latestEvents.current.onPlaying(),
+      pause: () => latestEvents.current.onPause(),
+      ended: () => latestEvents.current.onEnded(),
+      durationchange: () => latestEvents.current.onDurationChange(),
+      error: () => latestEvents.current.onError(),
+      ratechange: () => setPlaybackRate(media.playbackRate),
+    };
+    const listeners = Object.entries(bindings).map(([name, listener]) => {
+      const guarded = () => { if (youtubeRef.current === media) listener(); };
+      media.addEventListener(name, guarded);
+      return () => media.removeEventListener(name, guarded);
+    });
+    return () => listeners.forEach((remove) => remove());
+  }, [youtube]);
+  // Native events queued during a switch must not change the video session.
+  const audioEvents = {
+    onPlay: () => { if (!youtubeRef.current) mediaEvents.onPlay(); },
+    onPlaying: () => { if (!youtubeRef.current) mediaEvents.onPlaying(); },
+    onPause: () => { if (!youtubeRef.current) mediaEvents.onPause(); },
+    onEnded: () => { if (!youtubeRef.current) mediaEvents.onEnded(); },
+    onDurationChange: () => { if (!youtubeRef.current) mediaEvents.onDurationChange(); },
+    onError: () => { if (!youtubeRef.current) mediaEvents.onError(); },
+  };
   return {
+    youtube,
+    getMediaElement,
     audioRef,
     getAudioElement,
     audioEvents,

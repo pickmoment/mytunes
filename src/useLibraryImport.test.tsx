@@ -7,6 +7,7 @@ import { useLibraryImport } from "./useLibraryImport";
 import { storage } from "./storage";
 import { analyzeAudio, fetchAudio, readTrack } from "./audio";
 import type { FormEvent } from "react";
+import { readYouTubeMetadata } from "./youtube";
 import { AppError } from "./app-errors";
 import type { Playlist, Track } from "./types";
 
@@ -17,6 +18,10 @@ vi.mock("./storage", () => ({
 }));
 vi.mock("./audio", () => ({
   analyzeAudio: vi.fn(), readTrack: vi.fn(), fetchAudio: vi.fn(), resolveAudioBlob: vi.fn(),
+}));
+vi.mock("./youtube", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./youtube")>(),
+  readYouTubeMetadata: vi.fn(),
 }));
 const song: Track = {
   id: "one", title: "One", artist: "Artist", album: "", genre: "", duration: 12,
@@ -39,6 +44,7 @@ function Harness() {
 }
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(readYouTubeMetadata).mockResolvedValue({ title: "Video title", artist: "Video channel", artwork: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" });
   vi.mocked(storage.tracks).mockResolvedValue([]);
   vi.mocked(storage.playlists).mockResolvedValue([]);
   vi.mocked(readTrack).mockResolvedValue(song);
@@ -114,4 +120,45 @@ it("retains an analysis size-limit explanation based on its code", async () => {
   expect(storage.completeAnalysis).toHaveBeenCalledWith("one", expect.objectContaining({
     analysis: "unavailable", note: "파일 용량 제한으로 분석을 생략했어요.",
   }));
+});
+
+it("imports a YouTube video without fetching or decoding audio, and rejects another URL for the same video", async () => {
+  vi.mocked(storage.addTrack).mockImplementation(async (track) => track);
+  await act(async () => {
+    library.setUrlInput("https://youtu.be/M7lc1UVf-VE?si=shared");
+    library.setUrlTitle("My video");
+  });
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(tracks[0]).toMatchObject({ source: "youtube", title: "My video", artist: "Video channel", artwork: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg", initialInfo: {title: "My video", artist: "Video channel"}, url: "https://www.youtube.com/watch?v=M7lc1UVf-VE" });
+  expect(fetchAudio).not.toHaveBeenCalled();
+  expect(analyzeAudio).not.toHaveBeenCalled();
+  expect(library.urlInput).toBe("");
+  await act(async () => library.setUrlInput("https://m.youtube.com/watch?v=M7lc1UVf-VE&t=30"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(storage.addTrack).toHaveBeenCalledOnce();
+  expect(library.urlError).toContain("이미");
+});
+it("rejects YouTube playlists instead of saving them as audio URLs", async () => {
+  await act(async () => library.setUrlInput("https://www.youtube.com/playlist?list=PL123"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(library.urlError).toContain("개별 YouTube 영상");
+  expect(storage.addTrack).not.toHaveBeenCalled();
+  expect(fetchAudio).not.toHaveBeenCalled();
+});
+
+it("uses fetched YouTube metadata when no title is entered", async () => {
+  vi.mocked(storage.addTrack).mockImplementation(async (track) => track);
+  await act(async () => library.setUrlInput("https://youtu.be/M7lc1UVf-VE"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(tracks[0]).toMatchObject({ title: "Video title", artist: "Video channel", initialInfo: { title: "Video title" } });
+  expect(readYouTubeMetadata).toHaveBeenCalledWith("M7lc1UVf-VE");
+});
+it("still saves a YouTube link if metadata is blocked or times out", async () => {
+  vi.mocked(readYouTubeMetadata).mockRejectedValueOnce(new Error("Network blocked"));
+  vi.mocked(storage.addTrack).mockImplementation(async (track) => track);
+  await act(async () => library.setUrlInput("https://youtu.be/M7lc1UVf-VE"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(tracks[0]).toMatchObject({ title: "YouTube · M7lc1UVf-VE", artist: "YouTube", source: "youtube" });
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("영상 정보는 읽지 못했지만"));
+  expect(library.busy).toBe("");
 });

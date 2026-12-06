@@ -75,11 +75,11 @@ export default function AddMusicDialog({
       ) : (
         <form onSubmit={(e) => void importUrl(e)}>
           <label className="form-label">
-            음악 파일 URL<span>필수</span>
+            음악 파일 또는 YouTube URL<span>필수</span>
             <input
               type="url"
               required
-              placeholder="https://example.com/music.mp3"
+              placeholder="https://www.youtube.com/watch?v=…"
               value={urlInput}
               onChange={(e) => {
                 setUrlInput(e.target.value);
@@ -90,7 +90,7 @@ export default function AddMusicDialog({
           <label className="form-label">
             곡 제목 <span>선택</span>
             <input
-              placeholder="비워 두면 파일 정보를 사용해요"
+              placeholder="비워 두면 제목을 자동으로 가져와요"
               value={urlTitle}
               onChange={(e) => setUrlTitle(e.target.value)}
             />
@@ -98,9 +98,10 @@ export default function AddMusicDialog({
           <div className="info-callout">
             <Info size={17} />
             <p>
-              MP3 등의 직접 파일 링크를 넣어 주세요. YouTube·Spotify
-              페이지는 지원하지 않아요. 서버의 CORS 정책에 따라 정보
-              분석이나 재생이 제한될 수 있어요.
+              YouTube 영상 또는 MP3 등의 직접 파일 링크를 넣어 주세요.
+              YouTube의 제목·채널명·썸네일을 자동으로 가져와요.
+              영상으로 재생하며 파형·자동 BPM 분석·내장 가사는 지원하지 않아요.
+              비공개·연령 제한·외부 재생 제한 영상은 앱에서 재생되지 않을 수 있어요.
             </p>
           </div>
           {urlError && (
@@ -120,7 +121,7 @@ export default function AddMusicDialog({
       )}
       <div className="dialog-privacy">
         <span className="status-dot" />
-        계정 없이, 업로드 없이. 음악은 이 브라우저에만.
+        파일과 목록은 이 브라우저에 저장돼요. YouTube 정보 조회·재생 시 YouTube에 연결합니다.
       </div>
     </Dialog>
   );

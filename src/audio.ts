@@ -7,6 +7,7 @@ import { storage } from "./storage";
 import { AppError } from "./app-errors";
 
 export async function resolveAudioBlob(track: Track): Promise<Blob | undefined> {
+  if (track.source === "youtube") return undefined;
   if (track.blob) return track.blob;
   if (track.source === "local") return storage.blob(track.id);
   return track.url ? fetchAudio(track.url) : undefined;

@@ -9,6 +9,7 @@ export default function LyricsAvailability({
   loading?: boolean;
   onCheck: () => void;
 }) {
+  if (track.source === "youtube") return <span className="lyrics-badge" title="YouTube 영상의 내장 가사는 읽을 수 없습니다.">내장 가사 미지원</span>;
   const synced = !!track.lyrics?.lines.length;
   const found = !!track.lyrics?.text;
   const text = loading

@@ -188,7 +188,7 @@ export default function TrackCollection({
               </td>
               <td className="source-cell">
                 <span className="source-badge">
-                  {t.source === "url" ? (
+                  {["url", "youtube"].includes(t.source) ? (
                     <Link2 size={12} />
                   ) : (
                     <FileAudio size={12} />

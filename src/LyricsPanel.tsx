@@ -326,6 +326,8 @@ export default function LyricsPanel({
               이곳에서 볼 수 있어요.
             </p>
           </div>
+        ) : track.source === "youtube" ? (
+          <div className="lyrics-empty"><LyricsIcon size={29} /><h3>YouTube 내장 가사는 지원하지 않아요</h3><p>영상 플레이어에서 자막 제공 여부를 확인해 주세요.</p></div>
         ) : loading ? (
           <div className="lyrics-empty" role="status">
             <LoaderCircle size={25} className="spin" />

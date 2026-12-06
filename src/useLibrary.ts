@@ -83,6 +83,7 @@ export function useLibrary(notify: (message: string) => void) {
     }
   }
   async function loadTrackLyrics(track: Track) {
+    if (track.source === "youtube") return;
     if (lyricsRequests.current.has(track.id)) return;
     lyricsRequests.current.add(track.id);
     setLyricsLoadingId(track.id);

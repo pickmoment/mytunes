@@ -1,9 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react";
+import type { PlaybackMedia } from "./youtube-media";
 
 const events = ["timeupdate", "seeking", "seeked", "loadedmetadata", "emptied"];
 
 // Subscribe only where progress is displayed, so a clock tick cannot rerender the library.
-export function useAudioPosition(getAudio: () => HTMLAudioElement | null) {
+export function useAudioPosition(getAudio: () => PlaybackMedia | null) {
   const subscribe = useCallback(
     (onChange: () => void) => {
       const audio = getAudio();

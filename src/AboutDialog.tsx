@@ -53,6 +53,8 @@ export default function AboutDialog({ open, closeModal }: { open: boolean; close
           <p>
             음악 링크는 재생할 때 인터넷 연결과 유효한 주소가 필요합니다.
             CORS를 허용한 서버만 태그 분석을 지원합니다.
+            YouTube 링크는 영상 플레이어로 재생하며 YouTube에 연결합니다.
+            YouTube 영상의 파형·자동 BPM 분석·내장 가사는 지원하지 않습니다.
           </p>
         </div>
       </div>

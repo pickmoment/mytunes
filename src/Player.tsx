@@ -22,6 +22,7 @@ import { formatTime } from "./library";
 import LyricsIcon from "./LyricsIcon";
 import PlaybackSpeed from "./PlaybackSpeed";
 import PlayerWaveform from "./PlayerWaveform";
+import YouTubePlayer from "./YouTubePlayer";
 
 interface PlayerProps {
   playback: Playback;
@@ -48,6 +49,8 @@ export default function Player({
   const {
     audioRef,
     getAudioElement,
+    getMediaElement,
+    youtube,
     playing,
     shuffle,
     setShuffle,
@@ -70,10 +73,19 @@ export default function Player({
     setMuted,
     seekTo,
   } = playback;
-  const position = useAudioPosition(getAudioElement);
+  const position = useAudioPosition(getMediaElement);
   const coverColors = useCoverColors(current, theme);
   return (
     <>
+      {youtube && current?.source === "youtube" && (
+        <YouTubePlayer
+          key={current.id}
+          media={youtube.media}
+          videoId={youtube.videoId}
+          title={current.title}
+          onStop={() => playback.removeFromQueue(current.id)}
+        />
+      )}
       <footer
         className="player"
         aria-label="음악 플레이어"
@@ -186,6 +198,7 @@ export default function Player({
           </div>
           <div className="progress-control">
             <PlaybackSpeed
+              youtube={current?.source === "youtube"}
               rate={playbackRate}
               onChange={setPlaybackRate}
               sleepActive={!!sleepDeadline}
@@ -198,7 +211,7 @@ export default function Player({
               }}
               trackId={current?.id}
               duration={duration}
-              getPosition={() => audioRef.current?.currentTime ?? 0}
+              getPosition={() => getMediaElement()?.currentTime ?? 0}
             />
             <span>{formatTime(position)}</span>
             <input
@@ -263,6 +276,7 @@ export default function Player({
           <span className="player-divider" />
           <IconButton
             label="가사 보기"
+            disabled={current?.source === "youtube"}
             className={`lyrics-toggle ${lyricsOpen ? "enabled" : ""}`}
             aria-pressed={lyricsOpen}
             onClick={() => {
@@ -284,14 +298,16 @@ export default function Player({
             <ListMusic size={20} />
           </IconButton>
         </div>
-        <PlayerWaveform
+        {current?.source === "youtube" ? (
+          <div className="player-design-zone youtube-unavailable">YouTube 영상<br />파형·자동 BPM 분석 미지원</div>
+        ) : <PlayerWaveform
           track={current}
           playing={playing}
           position={position}
           volume={volume}
           muted={muted}
           audio={getAudioElement}
-        />
+        />}
       </footer>
       <audio ref={audioRef} {...playback.audioEvents} />
     </>

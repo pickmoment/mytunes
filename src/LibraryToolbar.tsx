@@ -70,6 +70,7 @@ export default function LibraryToolbar({
               <option value="">모든 소스</option>
               <option value="local">로컬 파일</option>
               <option value="url">음악 링크</option>
+              <option value="youtube">YouTube</option>
             </select>
           </label>
           <fieldset className="bpm-filter">

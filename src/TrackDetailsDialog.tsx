@@ -11,7 +11,9 @@ import {
 import type { InitialTrackInfo, Track } from "./types";
 import type { TrackPatch } from "./track-updates";
 import { readInitialTrackInfo } from "./audio";
-import { restoreTrackInfo } from "./track-info";
+import { readYouTubeMetadata, youtubeVideoId } from "./youtube";
+import type { YouTubeMetadata } from "./youtube";
+import { captureTrackInfo, restoreTrackInfo } from "./track-info";
 import { formatTime, getPlayCount } from "./library";
 import { normalizeTags } from "./tags";
 import { Cover, Dialog } from "./ui";
@@ -48,6 +50,8 @@ export default function TrackDetailsDialog({
 }: TrackDetailsDialogProps) {
   const [draft, setDraft] = useState(track);
   const [resetting, setResetting] = useState(false);
+  const [youtubeMetadata, setYoutubeMetadata] = useState<YouTubeMetadata>();
+  const form = useRef<HTMLFormElement>(null);
   const [resetInfo, setResetInfo] = useState<InitialTrackInfo | null>(null);
   const [editRevision, setEditRevision] = useState(0);
   const active = useRef(true);
@@ -60,6 +64,7 @@ export default function TrackDetailsDialog({
   return (
     <Dialog title="음악의 디테일" eyebrow="TRACK DETAILS" close={close}>
       <form
+        ref={form}
         key={editRevision}
         onSubmit={async (e) => {
           e.preventDefault();
@@ -77,6 +82,14 @@ export default function TrackDetailsDialog({
                   bpmRepairPending: false,
                 }
               : {}),
+            ...(youtubeMetadata ? {
+              artwork: youtubeMetadata.artwork ?? draft.artwork,
+              initialInfo: {
+                ...(baseline ?? draft.initialInfo ?? captureTrackInfo(draft)),
+                title: youtubeMetadata.title,
+                artist: youtubeMetadata.artist,
+              },
+            } : {}),
             title: String(data.get("title")).trim(),
             artist:
               String(data.get("artist")).trim() || "알 수 없는 아티스트",
@@ -103,7 +116,7 @@ export default function TrackDetailsDialog({
           <div>
             <strong>{draft.title}</strong>
             <span>
-              {draft.source === "url"
+              {draft.source === "youtube" ? "YouTube 영상" : draft.source === "url"
                 ? "음악 링크"
                 : draft.source === "demo"
                   ? "데모 음악"
@@ -123,6 +136,36 @@ export default function TrackDetailsDialog({
             onCheck={() => void onCheckLyrics(track)}
           />
         </div>
+        {draft.source === "youtube" && (
+          <div className="metadata-reset">
+            <button type="button" className="secondary" disabled={resetting} onClick={async () => {
+              const videoId = youtubeVideoId(draft.url || "");
+              if (!videoId || resetting) return;
+              const titleInput = form.current!.elements.namedItem("title") as HTMLInputElement;
+              const artistInput = form.current!.elements.namedItem("artist") as HTMLInputElement;
+              const before = { title: titleInput.value, artist: artistInput.value };
+              setResetting(true);
+              try {
+                const metadata = await readYouTubeMetadata(videoId);
+                if (!active.current) return;
+                // Keep anything the user typed while the request was pending.
+                if (titleInput.value === before.title) titleInput.value = metadata.title;
+                if (artistInput.value === before.artist) artistInput.value = metadata.artist;
+                setDraft((previous) => ({ ...previous, title: titleInput.value, artist: artistInput.value, artwork: metadata.artwork ?? previous.artwork }));
+                setYoutubeMetadata(metadata);
+                notify("영상 정보를 가져왔어요. 저장하기를 누르면 적용됩니다.");
+              } catch (error) {
+                if (active.current) notify(error instanceof Error ? error.message : "YouTube 영상 정보를 가져오지 못했어요.");
+              } finally {
+                if (active.current) setResetting(false);
+              }
+            }}>
+              {resetting ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+              YouTube 정보 가져오기
+            </button>
+            <p>제목·채널명·썸네일을 다시 가져와요. 저장하기를 누르면 적용됩니다.</p>
+          </div>
+        )}
         <div className="form-grid">
           <label className="form-label">
             곡 제목
@@ -134,7 +177,7 @@ export default function TrackDetailsDialog({
             />
           </label>
           <label className="form-label">
-            아티스트
+            {draft.source === "youtube" ? "채널명" : "아티스트"}
             <input
               name="artist"
               defaultValue={draft.artist}
@@ -231,7 +274,14 @@ export default function TrackDetailsDialog({
               if (resetting) return;
               setResetting(true);
               try {
-                const info = await readInitialTrackInfo(track);
+                const info = await readInitialTrackInfo(youtubeMetadata ? {
+                  ...track,
+                  initialInfo: {
+                    ...(track.initialInfo ?? captureTrackInfo(track)),
+                    title: youtubeMetadata.title,
+                    artist: youtubeMetadata.artist,
+                  },
+                } : track);
                 if (!active.current) return;
                 setDraft((previous) => restoreTrackInfo(previous, info));
                 setResetInfo(info);
