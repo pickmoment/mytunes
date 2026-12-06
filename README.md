@@ -17,6 +17,16 @@ npm start
 
 배포 시에는 `dist/`의 전체 내용을 정적 호스팅하면 됩니다. 백엔드 API 서버는 필요하지 않습니다.
 
+## GitHub Pages 배포
+
+서비스 주소: [https://pickmoment.github.io/mytunes/](https://pickmoment.github.io/mytunes/)
+
+`main` 브랜치에 푸시하면 `.github/workflows/deploy-pages.yml`이 의존성 설치·테스트·빌드를 실행한 뒤 GitHub Pages에 자동 배포합니다. GitHub 저장소의 Actions에서 **Deploy GitHub Pages → Run workflow**로 수동 배포할 수도 있습니다. Pages의 배포 소스는 **GitHub Actions**를 사용합니다.
+
+배포 빌드는 Pages의 기본 경로(`/mytunes/`)를 Vite에 전달해 JavaScript·CSS·폰트·아이콘·Web Worker를 올바른 주소에서 불러옵니다. 로컬 빌드는 기존 상대 경로 설정을 유지합니다.
+
+음악과 플레이리스트는 접속한 origin별로 저장됩니다. localhost나 다른 호스팅 주소의 기존 라이브러리는 Pages 주소로 자동 이전되지 않으므로 필요한 음악을 다시 추가하세요.
+
 ## 기능
 
 - 여러 로컬 음악 파일 선택 또는 화면에 드래그해서 추가
