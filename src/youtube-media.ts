@@ -94,6 +94,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   }
   async play() {
     if (this.ended) this.currentTime = 0;
+    else if (this.seeking?.at === Infinity) this.currentTime = this.time;
     this.wantsPlay = true;
     this.player?.playVideo();
   }
@@ -106,7 +107,10 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     this.volume = this.level;
     this.muted = this.silent;
     this.playbackRate = this.rate;
-    if (this.start || this.time) this.currentTime = this.time;
+    if (this.start || this.time) {
+      if (this.wantsPlay) this.currentTime = this.time;
+      else this.seeking = { time: this.start + this.time, at: Infinity };
+    }
     this.poll();
     if (this.wantsPlay) player.playVideo();
     else player.pauseVideo();
@@ -153,6 +157,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   changeState(state: number) {
     if (this.endEmitted && state !== 1) return;
     if (this.endEmitted && state === 1) this.currentTime = 0;
+    else if (state === 1 && this.seeking?.at === Infinity) this.currentTime = this.time;
     this.state = state;
     this.poll();
     if (this.endEmitted || this.invalidRange) return;

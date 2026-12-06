@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Check,
   ExternalLink,
+  Eye,
+  EyeOff,
   Info,
   ListPlus,
   LoaderCircle,
@@ -22,7 +24,10 @@ import TrackAnnotations from "./TrackAnnotations";
 
 const YouTubeSegmentsEditor = lazy(() => import("./YouTubeSegmentsEditor"));
 interface TrackDetailsDialogProps {
-  onCreateSegments?: (track: Track, segments: import("./youtube-segments").YouTubeSegment[]) => Promise<boolean>;
+  inactive?: boolean;
+  onCreateSegments?: (track: Track) => Promise<boolean>;
+  onSaveSegmentPlan?: (track: Track, segments: import("./types").YouTubeSegment[]) => Promise<boolean>;
+  onSetHidden?: (id: string, hidden: boolean) => Promise<boolean>;
   track: Track;
   tagSuggestions: string[];
   lyricsLoading: boolean;
@@ -39,6 +44,7 @@ interface TrackDetailsDialogProps {
 // Mount one dialog per edit session. Resetting the draft never writes to storage.
 export default function TrackDetailsDialog({
   track,
+  inactive,
   tagSuggestions,
   lyricsLoading,
   historySaving,
@@ -50,9 +56,12 @@ export default function TrackDetailsDialog({
   onAddToPlaylist,
   onRemove,
   onCreateSegments,
+  onSaveSegmentPlan,
+  onSetHidden,
 }: TrackDetailsDialogProps) {
   const [draft, setDraft] = useState(track);
   const [resetting, setResetting] = useState(false);
+  const [hiding, setHiding] = useState(false);
   const [youtubeMetadata, setYoutubeMetadata] = useState<YouTubeMetadata>();
   const form = useRef<HTMLFormElement>(null);
   const [resetInfo, setResetInfo] = useState<InitialTrackInfo | null>(null);
@@ -65,7 +74,7 @@ export default function TrackDetailsDialog({
     };
   }, []);
   return (
-    <Dialog title="음악의 디테일" eyebrow="TRACK DETAILS" close={close}>
+    <Dialog title="음악의 디테일" close={close} inactive={inactive} className="track-details">
       <form
         ref={form}
         key={editRevision}
@@ -119,12 +128,12 @@ export default function TrackDetailsDialog({
           <div>
             <strong>{draft.title}</strong>
             <span>
-              {draft.source === "youtube" ? "YouTube 영상" : draft.source === "url"
+              {draft.source === "youtube" ? "YouTube" : draft.source === "url"
                 ? "음악 링크"
                 : draft.source === "demo"
                   ? "데모 음악"
                   : "로컬 파일"}{" "}
-              · {draft.format} · {formatTime(draft.duration)} ·{" "}
+              {draft.source !== "youtube" && ` · ${draft.format}`} · {formatTime(draft.duration)} ·{" "}
               {getPlayCount(track)}회 재생
             </span>
             {draft.size > 0 && (
@@ -139,42 +148,8 @@ export default function TrackDetailsDialog({
             onCheck={() => void onCheckLyrics(track)}
           />
         </div>
-        {draft.source === "youtube" && (
-          <div className="metadata-reset">
-            <button type="button" className="secondary" disabled={resetting} onClick={async () => {
-              const videoId = youtubeVideoId(draft.url || "");
-              if (!videoId || resetting) return;
-              const titleInput = form.current!.elements.namedItem("title") as HTMLInputElement;
-              const artistInput = form.current!.elements.namedItem("artist") as HTMLInputElement;
-              const before = { title: titleInput.value, artist: artistInput.value };
-              setResetting(true);
-              try {
-                const metadata = await readYouTubeMetadata(videoId);
-                if (!active.current) return;
-                // Keep anything the user typed while the request was pending.
-                if (titleInput.value === before.title) titleInput.value = metadata.title;
-                if (artistInput.value === before.artist) artistInput.value = metadata.artist;
-                setDraft((previous) => ({ ...previous, title: titleInput.value, artist: artistInput.value, artwork: metadata.artwork ?? previous.artwork }));
-                setYoutubeMetadata(metadata);
-                notify("영상 정보를 가져왔어요. 저장하기를 누르면 적용됩니다.");
-              } catch (error) {
-                if (active.current) notify(error instanceof Error ? error.message : "YouTube 영상 정보를 가져오지 못했어요.");
-              } finally {
-                if (active.current) setResetting(false);
-              }
-            }}>
-              {resetting ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
-              YouTube 정보 가져오기
-            </button>
-            <p>제목·채널명·썸네일을 다시 가져와요. 저장하기를 누르면 적용됩니다.</p>
-          </div>
-        )}
-        {draft.source === "youtube" && draft.youtubeStart === undefined && onCreateSegments && (
-          <Suspense fallback={null}><YouTubeSegmentsEditor track={track} onCreate={onCreateSegments} /></Suspense>
-        )}
-        {draft.source === "youtube" && draft.youtubeStart !== undefined && <p className="edit-hint">원본 영상 구간 {formatTime(draft.youtubeStart)} → {formatTime(draft.youtubeEnd ?? 0)}</p>}
         <div className="form-grid">
-          <label className="form-label">
+          <label className="form-label detail-title">
             곡 제목
             <input
               name="title"
@@ -183,7 +158,7 @@ export default function TrackDetailsDialog({
               maxLength={300}
             />
           </label>
-          <label className="form-label">
+          <label className="form-label detail-half">
             {draft.source === "youtube" ? "채널명" : "아티스트"}
             <input
               name="artist"
@@ -191,7 +166,7 @@ export default function TrackDetailsDialog({
               maxLength={300}
             />
           </label>
-          <label className="form-label">
+          <label className="form-label detail-half">
             앨범
             <input
               name="album"
@@ -207,19 +182,6 @@ export default function TrackDetailsDialog({
               maxLength={100}
             />
           </label>
-          <div className="form-label tag-field">
-            <label htmlFor="edit-track-tags">
-              내 태그<span>쉼표로 구분</span>
-            </label>
-            <TagInput
-              id="edit-track-tags"
-              options={tagSuggestions}
-              name="tags"
-              defaultValue={(draft.tags ?? []).join(", ")}
-              placeholder="예: 드라이브, 잔잔한, 운동"
-              maxLength={1000}
-            />
-          </div>
           <label className="form-label">
             BPM{" "}
             <span>
@@ -251,27 +213,90 @@ export default function TrackDetailsDialog({
               placeholder="미확인"
             />
           </label>
+          <div className="form-label tag-field">
+            <label htmlFor="edit-track-tags">
+              내 태그<span>쉼표로 구분</span>
+            </label>
+            <TagInput
+              id="edit-track-tags"
+              options={tagSuggestions}
+              name="tags"
+              defaultValue={(draft.tags ?? []).join(", ")}
+              placeholder="예: 드라이브, 잔잔한, 운동"
+              maxLength={1000}
+            />
+          </div>
         </div>
+        <div className="track-quick-actions">
+        {draft.source === "youtube" && (
+          <>
+            <button type="button" className="secondary" aria-label="YouTube 정보 가져오기" title="제목·채널명·썸네일 가져오기" disabled={resetting} onClick={async () => {
+              const videoId = youtubeVideoId(draft.url || "");
+              if (!videoId || resetting) return;
+              const titleInput = form.current!.elements.namedItem("title") as HTMLInputElement;
+              const artistInput = form.current!.elements.namedItem("artist") as HTMLInputElement;
+              const before = { title: titleInput.value, artist: artistInput.value };
+              setResetting(true);
+              try {
+                const metadata = await readYouTubeMetadata(videoId);
+                if (!active.current) return;
+                // Keep anything the user typed while the request was pending.
+                if (titleInput.value === before.title) titleInput.value = metadata.title;
+                if (artistInput.value === before.artist) artistInput.value = metadata.artist;
+                setDraft((previous) => ({ ...previous, title: titleInput.value, artist: artistInput.value, artwork: metadata.artwork ?? previous.artwork }));
+                setYoutubeMetadata(metadata);
+                notify("영상 정보를 가져왔어요. 저장하기를 누르면 적용됩니다.");
+              } catch (error) {
+                if (active.current) notify(error instanceof Error ? error.message : "YouTube 영상 정보를 가져오지 못했어요.");
+              } finally {
+                if (active.current) setResetting(false);
+              }
+            }}>
+              {resetting ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+              정보 가져오기
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="secondary"
+          aria-label="플레이리스트에 추가"
+          onClick={() => onAddToPlaylist(draft.id)}
+        >
+          <ListPlus size={16} />
+          목록에 추가
+        </button>
+        {onSetHidden && <button type="button" className="secondary" aria-label={track.hidden ? "다시 표시" : "이 곡 숨기기"} disabled={hiding} onClick={async () => {
+          if (hiding) return;
+          setHiding(true);
+          try { await onSetHidden(track.id, !track.hidden); }
+          finally { if (active.current) setHiding(false); }
+        }}>{track.hidden ? <Eye size={14} /> : <EyeOff size={14} />}{track.hidden ? "다시 표시" : "숨기기"}</button>}
+        {draft.url && (
+          <a
+            className="track-source-link"
+            aria-label="음악 원본 링크 열기"
+            title="음악 원본 링크 열기"
+            href={draft.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <ExternalLink size={14} />
+            원본
+          </a>
+        )}
+        </div>
+        {draft.source === "youtube" && draft.youtubeStart === undefined && onCreateSegments && onSaveSegmentPlan && (
+          <Suspense fallback={null}><YouTubeSegmentsEditor track={track} onSavePlan={onSaveSegmentPlan} onCreate={onCreateSegments} /></Suspense>
+        )}
+        {draft.source === "youtube" && draft.youtubeStart !== undefined && <p className="edit-hint">원본 영상 구간 {formatTime(draft.youtubeStart)} → {formatTime(draft.youtubeEnd ?? 0)}</p>}
+        <details className="track-more"><summary><Info size={13} />추가 정보 · 초기화</summary>
         {draft.note && (
           <div className="info-callout compact">
             <Info size={16} />
             <p>{draft.note}</p>
           </div>
         )}
-        {draft.url && (
-          <a
-            className="source-link"
-            href={draft.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <ExternalLink size={14} />
-            음악 원본 링크 열기
-          </a>
-        )}
-        <p className="edit-hint">
-          변경한 정보는 이 라이브러리에 저장됩니다.
-        </p>
         <div className="metadata-reset">
           <button
             type="button"
@@ -334,14 +359,7 @@ export default function TrackDetailsDialog({
           </button>
           <span>재생횟수만 0으로 바꾸며, 최근 재생 기록은 유지해요.</span>
         </div>
-        <button
-          type="button"
-          className="secondary edit-add-playlist"
-          onClick={() => onAddToPlaylist(draft.id)}
-        >
-          <ListPlus size={16} />
-          플레이리스트에 추가
-        </button>
+        </details>
         <div className="dialog-actions">
           <button
             type="button"

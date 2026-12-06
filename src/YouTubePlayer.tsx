@@ -110,7 +110,7 @@ export default function YouTubePlayer({ media, videoId, title, onStop, dockTarge
       readyTimeout = setTimeout(() => fail("영상을 불러오지 못했어요. 다시 시도하거나 YouTube에서 열어 주세요."), 20000);
       player = new api.Player(mount, {
         width: "100%", height: "100%", videoId,
-        playerVars: { playsinline: 1, controls: 1, origin: window.location.origin, autoplay: 0, ...(media.start > 0 ? { start: media.start } : {}), ...(media.stop !== undefined ? { end: media.stop } : {}) },
+        playerVars: { playsinline: 1, controls: 1, origin: window.location.origin, autoplay: 0, ...(media.start + media.currentTime > 0 ? { start: Math.floor(media.start + media.currentTime) } : {}), ...(media.stop !== undefined ? { end: media.stop } : {}) },
         events: {
           onReady: ({ target }) => {
             if (!active) return;

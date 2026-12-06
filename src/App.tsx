@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  FolderOpen,
   Headphones,
   LayoutGrid,
   ListMusic,
@@ -54,6 +53,7 @@ import { usePlayerShortcuts } from "./usePlayerShortcuts";
 import LibraryToolbar from "./LibraryToolbar";
 import SelectionToolbar from "./SelectionToolbar";
 
+const DeleteTracksDialog = lazy(() => import("./DeleteTracksDialog"));
 const SharedLinksDialog = lazy(() => import("./SharedLinksDialog"));
 const ExportLinksDialog = lazy(() => import("./ExportLinksDialog"));
 type Modal =
@@ -80,6 +80,10 @@ export default function App() {
   const [addTab, setAddTab] = useState<"file" | "url">("file");
   const [modal, setModal] = useState<Modal>(null);
   const [editing, setEditing] = useState<Track | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<Track[] | null>(null);
+  const [deletionError, setDeletionError] = useState("");
+  const deletionBusy = useRef(false);
   const [sharedHash, setSharedHash] = useState<string | null>(() => new URLSearchParams(window.location.hash.slice(1)).has("share") ? window.location.hash : null);
   useEffect(() => {
     const receive = () => {
@@ -116,6 +120,8 @@ export default function App() {
     selectedPlaylist,
     recentTracks,
     baseTracks,
+    visibleTracks,
+    hiddenTracks,
     results,
     selectedTracks,
     allVisibleSelected,
@@ -163,6 +169,7 @@ export default function App() {
   const { ready, busy, importFiles } = importer;
 
   const playback = usePlayback({
+    ready,
     tracksRef,
     results,
     notify,
@@ -210,22 +217,40 @@ export default function App() {
     }
   }
 
-  async function removeTrack(track: Track) {
-    if (
-      !window.confirm(
-        `“${track.title}”을 라이브러리에서 삭제할까요? 원본 파일은 삭제되지 않습니다.`,
-      )
-    )
+  async function removeLibraryTracks(targets: Track[]) {
+    if (!targets.length || deletionBusy.current) return;
+    if (playlistWriteBusy.current) {
+      notify("플레이리스트 작업이 끝난 뒤 다시 삭제해 주세요.");
       return;
+    }
+    const ids = [...new Set(targets.map(track => track.id))];
+    setDeletionError("");
+    deletionBusy.current = true;
+    playlistWriteBusy.current = true;
+    setDeleting(true);
     try {
-      await library.deleteTrack(track.id);
-      playback.removeFromQueue(track.id);
-      setEditing(null);
-      notify("라이브러리에서 삭제했어요.");
+      await library.deleteTracks(ids);
+      const removed = new Set(ids);
+      ids.forEach(id => playback.removeFromQueue(id));
+      setPlaylists(previous => previous.map(list => ({ ...list, trackIds: list.trackIds.filter(id => !removed.has(id)) })));
+      setSelectedTrackIds(previous => previous.filter(id => !removed.has(id)));
+      setEditing(previous => previous && removed.has(previous.id) ? null : previous);
+      setDeleteTargets(null);
+      notify(`${ids.length}곡을 라이브러리에서 삭제했어요.`);
     } catch {
-      notify("삭제하지 못했습니다. 다시 시도해 주세요.");
+      setDeletionError("삭제하지 못했습니다. 선택한 곡은 유지됩니다. 다시 시도해 주세요.");
+    } finally {
+      deletionBusy.current = false;
+      playlistWriteBusy.current = false;
+      setDeleting(false);
     }
   }
+  function requestDeleteTracks(targets: Track[]) {
+    if (deletionBusy.current || !targets.length) return;
+    setDeletionError("");
+    setDeleteTargets([...new Map(targets.map(track => [track.id, track])).values()]);
+  }
+  async function removeTrack(track: Track) { requestDeleteTracks([track]); }
   function chooseSongsForPlaylist() {
     if (!selectedPlaylist) return;
     const id = selectedPlaylist.id;
@@ -319,123 +344,22 @@ export default function App() {
           </div>
         </header>
         <main>
-          <div className="page-heading">
-            <div>
-              <div className="eyebrow">THE SOUND OF YOU</div>
-              <h1>
-                내 음악, 나만의 흐름<span>.</span>
-              </h1>
-              <p>흩어져 있던 음악을 한곳에. 오늘의 무드로 이어 보세요.</p>
-            </div>
-            <button
-              className="primary add-main"
-              onClick={() => {
-                setAddTab("file");
-                setModal("add");
-              }}
-              disabled={!!busy || !ready}
-            >
-              <Plus size={18} />
-              음악 추가
-            </button>
-          </div>
-          <section className="hero" aria-label="나만의 음악 라이브러리">
-            <div className="hero-content">
-              <span className="hero-tag">
-                <span /> MADE FOR YOUR OWN RHYTHM
-              </span>
-              <h2>
-                좋은 음악은,
-                <br />
-                당신의 취향에서 시작되니까.
-              </h2>
-              <p>
-                파일도 링크도 자유롭게 모으고,
-                <br className="hero-break" /> BPM과 무드로 새로운 연결을
-                발견하세요.
-              </p>
-              <div className="hero-actions">
-                <button
-                  className="hero-button"
-                  onClick={() => {
-                    setAddTab("file");
-                    setModal("add");
-                  }}
-                  disabled={!!busy || !ready}
-                >
-                  <FolderOpen size={17} />내 음악 가져오기
-                  <ArrowRight size={16} />
-                </button>
+          <section className="library-intro" aria-label="내 음악 컬렉션">
+            <span className="intro-mark" aria-hidden="true"><AudioLines size={20} /></span>
+            <div className="intro-copy">
+              <span className="intro-eyebrow">MY COLLECTION</span>
+              <h1>내 음악, 나만의 흐름<span>.</span></h1>
+              <div className="intro-metrics" role="group" aria-label="라이브러리 요약">
+                <span><Music2 size={12} /><strong>{visibleTracks.length}</strong>곡</span>
+                <span><Activity size={12} />BPM <strong>{visibleTracks.filter(track => !!track.bpm).length}</strong>곡</span>
+                <span><ListMusic size={12} />목록 <strong>{playlists.length}</strong>개</span>
               </div>
             </div>
-            <div className="hero-art" aria-hidden="true">
-              <div className="art-orbit orbit-one" />
-              <div className="art-orbit orbit-two" />
-              <span className="art-star star-one">✦</span>
-              <span className="art-star star-two">+</span>
-              <div className="vinyl-sleeve">
-                <div className="sleeve-type">
-                  IN YOUR
-                  <br />
-                  OWN
-                  <br />
-                  <i>rhythm.</i>
-                </div>
-                <span className="sleeve-small">MYTUNES SELECTS · VOL. 01</span>
-              </div>
-              <div className="vinyl">
-                <div className="vinyl-grooves" />
-                <div className="vinyl-center">
-                  <AudioLines size={29} />
-                  <span>mytunes</span>
-                  <i />
-                </div>
-              </div>
-              <div className="art-caption">
-                <span className="art-caption-line" />A LITTLE MORE YOU.
-              </div>
+            <div className="intro-record-art" aria-hidden="true">
+              <div className="intro-record"><span className="intro-record-label"><AudioLines size={12} /><small>mytunes</small></span></div>
+              <div className="intro-sleeve"><strong>IN YOUR<br />OWN</strong><i>rhythm.</i><span>MYTUNES</span></div>
             </div>
-          </section>
-          <section className="stats" aria-label="라이브러리 요약">
-            <div className="stat">
-              <span className="stat-icon">
-                <Music2 size={19} />
-              </span>
-              <div>
-                <span>내 라이브러리</span>
-                <strong>
-                  {tracks.length}
-                  <small>곡</small>
-                </strong>
-              </div>
-              <span className="stat-detail">나의 음악 컬렉션</span>
-            </div>
-            <div className="stat">
-              <span className="stat-icon">
-                <Activity size={19} />
-              </span>
-              <div>
-                <span>BPM 분석</span>
-                <strong>
-                  {tracks.filter((t) => !!t.bpm).length}
-                  <small>곡</small>
-                </strong>
-              </div>
-              <span className="stat-detail">리듬으로 발견하기</span>
-            </div>
-            <div className="stat">
-              <span className="stat-icon">
-                <ListMusic size={19} />
-              </span>
-              <div>
-                <span>플레이리스트</span>
-                <strong>
-                  {playlists.length}
-                  <small>개</small>
-                </strong>
-              </div>
-              <span className="stat-detail">취향을 담은 흐름</span>
-            </div>
+            <button className="primary add-main" onClick={() => { setAddTab("file"); setModal("add"); }} disabled={!!busy || !ready}><Plus size={16} />음악 추가</button>
           </section>
           <section className="library-section" aria-label={title}>
             <div className="section-heading">
@@ -495,10 +419,27 @@ export default function App() {
               availableTags={libraryView.availableTags} searchRef={searchRef}
             />
             <div className="result-toolbar">
-              <div className="result-actions">
+              {selectedTracks.length ? (
+                  <SelectionToolbar
+                    layout={layout} selectedCount={selectedTracks.length} hasResults={results.length > 0}
+                    allVisibleSelected={allVisibleSelected} hasHiddenSelection={hasHiddenSelection}
+                    inPlaylist={!!selectedPlaylist} inRecent={view === "recent"} historySaving={historySaving}
+                    hiddenView={view === "hidden"}
+                    deleting={deleting}
+                    onDeleteSelected={() => requestDeleteTracks(selectedTracks)}
+                    onSetHidden={hidden => { void library.setTracksHidden(selectedTracks.map(track => track.id), hidden).then(saved => { if (saved) setSelectedTrackIds([]); }); }}
+                    toggleVisibleSelection={toggleVisibleSelection}
+                    onAddToPlaylist={() => openPlaylistComposer(selectedTracks.map((track) => track.id))}
+                    onRemoveFromPlaylist={() => void removeFromCurrentPlaylist(selectedTracks.map((track) => track.id))}
+                    onRemoveRecent={() => void manageListeningHistory("remove", selectedTracks.map((track) => track.id))}
+                    onResetPlayCounts={() => void manageListeningHistory("reset", selectedTracks.map((track) => track.id))}
+                    onEditTags={() => setModal("tags")} onClearSelection={() => setSelectedTrackIds([])}
+                  />
+              ) : <div className="result-actions">
+                {layout === "grid" && !!results.length && <label className="select-visible"><input type="checkbox" checked={allVisibleSelected} onChange={toggleVisibleSelection} aria-label="현재 결과 전체 선택" />전체 선택</label>}
                 <button
                   className="play-all"
-                  disabled={!results.length}
+                  disabled={!results.some(track => !track.hidden)}
                   onClick={() => playResults()}
                 >
                   <Play size={13} fill="currentColor" />
@@ -506,40 +447,16 @@ export default function App() {
                 </button>
                 <IconButton
                   label="검색 결과 셔플 재생"
-                  disabled={!results.length}
+                  disabled={!results.some(track => !track.hidden)}
                   onClick={() => playResults(true)}
                 >
                   <Shuffle size={16} />
                 </IconButton>
-                <span className="toolbar-divider" />
-                <button
-                  className="save-playlist"
-                  disabled={!results.length && !selectedTracks.length}
-                  aria-label={
-                    selectedTracks.length
-                      ? `선택한 ${selectedTracks.length}곡을 플레이리스트에 추가`
-                      : "검색 결과를 플레이리스트에 추가"
-                  }
-                  onClick={() =>
-                    openPlaylistComposer(
-                      (selectedTracks.length ? selectedTracks : results).map(
-                        (t) => t.id,
-                      ),
-                    )
-                  }
-                >
-                  <ListPlus size={15} />
-                  <span>
-                    {selectedTracks.length
-                      ? `선택한 ${selectedTracks.length}곡 담기`
-                      : "플레이리스트에 추가"}
-                  </span>
-                </button>
-              </div>
-              <span className="result-summary">
+              </div>}
+              {!selectedTracks.length && <span className="result-summary">
                 {results.length}곡<span>·</span>
                 {totalTime(results)}
-              </span>
+              </span>}
             </div>
             {playlistTargetHint &&
               playlists.some((p) => p.id === playlistTargetHint) && (
@@ -557,17 +474,6 @@ export default function App() {
                   </IconButton>
                 </div>
               )}
-            <SelectionToolbar
-              layout={layout} selectedCount={selectedTracks.length} hasResults={results.length > 0}
-              allVisibleSelected={allVisibleSelected} hasHiddenSelection={hasHiddenSelection}
-              inPlaylist={!!selectedPlaylist} inRecent={view === "recent"} historySaving={historySaving}
-              toggleVisibleSelection={toggleVisibleSelection}
-              onAddToPlaylist={() => openPlaylistComposer(selectedTracks.map((track) => track.id))}
-              onRemoveFromPlaylist={() => void removeFromCurrentPlaylist(selectedTracks.map((track) => track.id))}
-              onRemoveRecent={() => void manageListeningHistory("remove", selectedTracks.map((track) => track.id))}
-              onResetPlayCounts={() => void manageListeningHistory("reset", selectedTracks.map((track) => track.id))}
-              onEditTags={() => setModal("tags")} onClearSelection={() => setSelectedTrackIds([])}
-            />
             {busy && (
               <div className="analysis-progress" role="status">
                 <LoaderCircle size={15} className="spin" />
@@ -593,9 +499,13 @@ export default function App() {
                   </span>
                 </div>
                 <h3>
-                  {baseTracks.length
+                  {view === "library" && !baseTracks.length && hiddenTracks.length
+                    ? "모든 음악이 숨겨져 있어요"
+                    : baseTracks.length
                     ? "아직 이 조합의 음악이 없어요"
-                    : view === "recent"
+                    : view === "hidden"
+                      ? "숨긴 음악이 없어요"
+                      : view === "recent"
                       ? "아직 재생한 음악이 없어요"
                       : view === "favorites"
                         ? "마음에 드는 음악을 모아 보세요"
@@ -604,9 +514,13 @@ export default function App() {
                           : "첫 번째 음악을 만나 볼까요?"}
                 </h3>
                 <p>
-                  {baseTracks.length
+                  {view === "library" && !baseTracks.length && hiddenTracks.length
+                    ? "숨긴 음악에서 구간 정보를 편집하거나 곡을 다시 표시할 수 있어요."
+                    : baseTracks.length
                     ? "검색어나 필터를 조금 바꿔 보세요."
-                    : view === "recent"
+                    : view === "hidden"
+                      ? "곡 정보나 여러 곡 선택 작업에서 숨기기를 사용할 수 있어요."
+                      : view === "recent"
                       ? "음악을 재생하면 최근 들은 순서대로 이곳에 모여요."
                       : view === "favorites"
                         ? "음악 옆 하트를 누르면 이곳에 차곡차곡 모여요."
@@ -626,12 +540,13 @@ export default function App() {
                   <button
                     className="empty-add"
                     onClick={() => {
-                      if (selectedPlaylist) chooseSongsForPlaylist();
+                      if (view === "library" && hiddenTracks.length) changeView("hidden");
+                      else if (selectedPlaylist) chooseSongsForPlaylist();
                       else if (view !== "library") changeView("library");
                       else setModal("add");
                     }}
                   >
-                    {view === "library" ? (
+                    {view === "library" && hiddenTracks.length ? <>숨긴 음악 보기<ArrowRight size={15} /></> : view === "library" ? (
                       <>
                         <Plus size={15} />
                         음악 추가하기
@@ -717,7 +632,7 @@ export default function App() {
         playback={playback}
         current={current}
         theme={theme}
-        hasResults={results.length > 0}
+        hasResults={results.some(track => !track.hidden)}
         lyricsOpen={lyricsOpen}
         queueOpen={queueOpen}
         onFavorite={(track) => void toggleFavorite(track)}
@@ -736,9 +651,11 @@ export default function App() {
       <PlaylistComposerDialog open={modal === "playlist"} manager={playlistManager}
         playlists={playlists} tracksById={tracksById} closeModal={closeModal} />
       <AboutDialog open={modal === "about"} closeModal={closeModal} />
+      {deleteTargets && <Suspense fallback={null}><DeleteTracksDialog tracks={deleteTargets} deleting={deleting} error={deletionError} onConfirm={() => void removeLibraryTracks(deleteTargets)} close={() => { if (!deletionBusy.current) setDeleteTargets(null); }} /></Suspense>}
       {editing && (
         <Suspense fallback={null}><TrackDetailsDialog
           key={editing.id}
+          inactive={!!deleteTargets}
           track={tracksById.get(editing.id) ?? editing}
           tagSuggestions={tagSuggestions}
           lyricsLoading={lyricsLoadingId === editing.id || lyricsRequests.current.has(editing.id)}
@@ -748,6 +665,8 @@ export default function App() {
           onSave={(id, patch) => library.patchTrack(id, patch)}
           onCheckLyrics={loadTrackLyrics}
           onCreateSegments={library.addYouTubeSegments}
+          onSaveSegmentPlan={library.saveYouTubeSegmentPlan}
+          onSetHidden={(id, hidden) => library.setTracksHidden([id], hidden)}
           onResetPlayCount={(id) => manageListeningHistory("reset", [id])}
           onAddToPlaylist={(id) => openPlaylistComposer([id])}
           onRemove={removeTrack}

@@ -8,6 +8,7 @@ import { storage } from "./storage";
 import { AppError } from "./app-errors";
 import { createYouTubeTrack, isYouTubeHost, readYouTubeMetadata, youtubeVideoId } from "./youtube";
 import { linkIdentity, isLinkTrack } from "./link-tracks";
+import { restoreYouTubeSegmentPlans } from "./youtube-segments";
 import type { Library } from "./useLibrary";
 
 interface LibraryImportOptions {
@@ -257,7 +258,7 @@ export function useLibraryImport({
         ]);
         if (cancelled) return;
         const repairs = saved.filter(needsBpmRepair).map(clearInvalidBpm);
-        const restored: Track[] = saved.map((t) =>
+        const restored: Track[] = restoreYouTubeSegmentPlans(saved.map((t) =>
           needsBpmRepair(t)
             ? clearInvalidBpm(t)
             : t.analysis === "pending"
@@ -267,8 +268,13 @@ export function useLibraryImport({
                 note: "중단된 분석입니다. 트랙 정보에서 BPM을 입력할 수 있어요.",
               }
               : t,
-        );
+        ));
         replaceTracks(restored);
+        const originals = new Map(saved.map(track => [track.id, track]));
+        for (const track of restored) {
+          if (track.youtubeSegments && originals.get(track.id)?.youtubeSegments === undefined)
+            void persistTrack(storage.patchTrack(track.id, { youtubeSegments: track.youtubeSegments }));
+        }
         setPlaylists(lists);
         setReady(true);
         if (!repairs.length) return;

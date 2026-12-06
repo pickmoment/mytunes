@@ -54,14 +54,19 @@ export function Dialog({
   eyebrow,
   children,
   close,
+  inactive = false,
+  className = "",
 }: {
   title: string;
   eyebrow?: string;
   children: ReactNode;
   close: () => void;
+  inactive?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (inactive) return;
     const before = document.activeElement as HTMLElement | null;
     const elements = () =>
       [
@@ -88,10 +93,13 @@ export function Dialog({
       document.removeEventListener("keydown", onKey);
       before?.focus();
     };
-  }, [close]);
+  }, [close, inactive]);
   return (
     <div
       className="modal-backdrop"
+      style={inactive ? { display: "none" } : undefined}
+      aria-hidden={inactive || undefined}
+      inert={inactive}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -101,7 +109,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="dialog"
+        className={`dialog ${className}`}
       >
         <IconButton label="닫기" className="dialog-close" onClick={close}>
           <X size={20} />

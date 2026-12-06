@@ -106,19 +106,34 @@ async function addTracks(tracks: Track[]): Promise<Track[]> {
 async function addTrack(track: Track): Promise<Track> {
   return (await addTracks([track]))[0];
 }
-async function deleteTrack(id: string): Promise<void> {
+async function deleteTracks(ids: string[]): Promise<void> {
+  const removed = new Set(ids);
+  if (!removed.size) return;
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(
-      ["tracks", "audioBlobs", "listeningHistory"],
-      "readwrite",
-    );
-    for (const store of ["tracks", "audioBlobs", "listeningHistory"])
-      tx.objectStore(store).delete(id);
+    const tx = db.transaction(["tracks", "audioBlobs", "listeningHistory", "playlists"], "readwrite");
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(transactionError(tx));
     tx.onabort = () => reject(transactionError(tx));
+    try {
+      for (const id of removed) {
+        for (const store of ["tracks", "audioBlobs", "listeningHistory"]) tx.objectStore(store).delete(id);
+      }
+      const playlists = tx.objectStore("playlists");
+      const request = playlists.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const playlist = cursor.value as Playlist;
+        if (playlist.trackIds.some(id => removed.has(id)))
+          cursor.update({ ...playlist, trackIds: playlist.trackIds.filter(id => !removed.has(id)) });
+        cursor.continue();
+      };
+    } catch (error) { tx.abort(); reject(error); }
   });
+}
+async function deleteTrack(id: string): Promise<void> {
+  return deleteTracks([id]);
 }
 async function loadTracks(): Promise<Track[]> {
   await changeListeningHistory((history) => history);
@@ -257,6 +272,25 @@ async function updateTags(ids: string[], tags: string[], action: "add" | "remove
     tx.onabort = () => reject(transactionError(tx));
   });
 }
+async function setTracksHidden(ids: string[], hidden: boolean): Promise<Pick<Track, "id" | "hidden">[]> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("tracks", "readwrite");
+    const store = tx.objectStore("tracks");
+    const saved: Pick<Track, "id" | "hidden">[] = [];
+    for (const id of new Set(ids)) {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        if (!request.result) return;
+        store.put({ ...request.result, hidden });
+        saved.push({ id, hidden });
+      };
+    }
+    tx.oncomplete = () => resolve(saved);
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+}
 async function savePlaylistOrder(ids: string[]): Promise<Playlist[]> {
   const db = await database();
   return new Promise((resolve, reject) => {
@@ -367,9 +401,11 @@ export const storage = {
     );
   },
   updateTags,
+  setTracksHidden,
   savePlaylist: (playlist: Playlist) =>
     write("playlists", (s) => s.put(playlist)),
   deleteTrack,
+  deleteTracks,
   deletePlaylist: (id: string) => write("playlists", (s) => s.delete(id)),
   addToPlaylist: (id: string, ids: string[]) =>
     changePlaylist(id, (playlist) => appendTracks(playlist, ids)),

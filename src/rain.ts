@@ -35,10 +35,10 @@ export function drawRain({ context, left, right, time, width, height, color, sca
 }) {
   context.save();
   const surface = context.createLinearGradient(0, 0, width, height);
-  surface.addColorStop(0, light ? "#d6e6e8" : "#0c2230");
-  surface.addColorStop(0.5, light ? "#c1d9df" : "#102e39");
-  surface.addColorStop(1, light ? "#e8efec" : "#091b26");
-  context.globalAlpha = light ? 0.72 : 0.82;
+  surface.addColorStop(0, "transparent");
+  surface.addColorStop(0.5, color);
+  surface.addColorStop(1, "transparent");
+  context.globalAlpha = light ? 0.06 : 0.08;
   context.fillStyle = surface;
   context.fillRect(0, 0, width, height);
   if (!scale) { context.restore(); return; }

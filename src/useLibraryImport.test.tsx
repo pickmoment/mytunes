@@ -15,7 +15,7 @@ import type { Playlist, Track } from "./types";
 
 vi.mock("./storage", () => ({
   storage: {
-    tracks: vi.fn(), playlists: vi.fn(), addTrack: vi.fn(), addTracks: vi.fn(), completeAnalysis: vi.fn(),
+    patchTrack: vi.fn(), tracks: vi.fn(), playlists: vi.fn(), addTrack: vi.fn(), addTracks: vi.fn(), completeAnalysis: vi.fn(),
   }
 }));
 vi.mock("./audio", () => ({
@@ -200,4 +200,17 @@ it("adds only approved shared tracks and keeps shared video ranges distinct", as
   await act(async () => { expect(await library.importSharedLinks([video])).toBe(true); });
   expect(storage.addTracks).toHaveBeenCalledOnce();
   expect(closeModal).not.toHaveBeenCalled();
+});
+
+it("restores and persists a legacy source's segment plan without generating or hiding music", async () => {
+  const original = {...createYouTubeTrack("M7lc1UVf-VE", "Original"), duration: 60};
+  const child = {...original, id: "child", title: "Part", youtubeStart: 0, youtubeEnd: 10, duration: 10};
+  vi.mocked(storage.tracks).mockResolvedValue([original, child]);
+  vi.mocked(storage.patchTrack).mockImplementation(async (_id, patch) => ({...original, ...patch}));
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<Harness />); });
+  expect(tracks).toHaveLength(2);
+  expect(tracks[0].youtubeSegments).toEqual([{title: "Part", start: 0, end: 10}]);
+  expect(storage.patchTrack).toHaveBeenCalledWith(original.id, {youtubeSegments: [{title: "Part", start: 0, end: 10}]});
+  expect(tracks.every(track => !track.hidden)).toBe(true);
+  expect(storage.addTracks).not.toHaveBeenCalled();
 });

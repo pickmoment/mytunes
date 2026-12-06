@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlayback, type Playback } from "./usePlayback";
 import { useAudioPosition } from "./useAudioPosition";
 import { storage } from "./storage";
+import { PLAYBACK_SESSION_KEY, readPlaybackSession } from "./playback-session";
+import type { PlaybackSession } from "./playback-session";
 import type { Track } from "./types";
 
 vi.mock("./storage", () => ({
@@ -31,6 +33,7 @@ let renders: number;
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
 let paused: boolean;
 let unmounted: boolean;
+let ready = true;
 const tracksRef = { current: [song("one"), song("two")] };
 const notify = vi.fn();
 const onRecord = vi.fn();
@@ -43,6 +46,7 @@ function Progress() {
 function Harness() {
   renders++;
   player = usePlayback({
+    ready,
     tracksRef,
     results: tracksRef.current,
     notify,
@@ -56,7 +60,25 @@ function Harness() {
     </>
   );
 }
+function configureAudio() {
+  const audio = player.audioRef.current!;
+  Object.defineProperties(audio, {
+    duration: { configurable: true, value: 12 },
+    readyState: { configurable: true, value: 4 },
+    paused: { configurable: true, get: () => paused },
+  });
+  play = vi.fn<() => Promise<void>>(async () => {
+    paused = false;
+  });
+  audio.play = play;
+  audio.pause = vi.fn().mockImplementation(() => {
+    paused = true;
+  });
+  audio.load = vi.fn();
+}
 beforeEach(async () => {
+  localStorage.clear();
+  ready = true;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "requestAnimationFrame",
@@ -82,20 +104,7 @@ beforeEach(async () => {
   document.body.append(container);
   root = createRoot(container);
   await act(async () => root.render(<Harness />));
-  const audio = player.audioRef.current!;
-  Object.defineProperties(audio, {
-    duration: { configurable: true, value: 12 },
-    readyState: { configurable: true, value: 4 },
-    paused: { configurable: true, get: () => paused },
-  });
-  play = vi.fn<() => Promise<void>>(async () => {
-    paused = false;
-  });
-  audio.play = play;
-  audio.pause = vi.fn().mockImplementation(() => {
-    paused = true;
-  });
-  audio.load = vi.fn();
+  configureAudio();
 });
 afterEach(async () => {
   if (!unmounted) await act(async () => root.unmount());
@@ -395,4 +404,90 @@ it("updates video progress without rerendering the library/controller", async ()
   await act(async () => { api.seekTo(22); media.poll(); });
   expect(container.querySelector("output")?.textContent).toBe("22");
   expect(renders).toBe(before);
+});
+
+it("skips hidden songs in automatic queues while keeping an explicitly started hidden song playable", async () => {
+  tracksRef.current = [song("one"), {...song("two"), hidden: true}, song("three")];
+  await act(async () => player.startTrack("one", ["one", "two", "three"]));
+  await act(async () => player.audioEvents.onEnded());
+  expect(player.currentId).toBe("three");
+  await act(async () => player.startTrack("two", ["one", "two", "three"]));
+  expect(player.currentId).toBe("two");
+  await act(async () => player.audioEvents.onEnded());
+  expect(player.currentId).toBe("three");
+});
+
+const bookmark = (overrides: Partial<PlaybackSession> = {}): PlaybackSession => ({
+  version: 1, currentId: "one", queue: ["one", "two", "missing"], position: 5.5,
+  volume: 0.3, muted: true, playbackRate: 1.25, shuffle: true, repeat: 2,
+  counted: true, ended: false, ...overrides,
+});
+async function reloadWithBookmark(saved: PlaybackSession, isReady = true, strict = false) {
+  await act(async () => root.unmount());
+  localStorage.setItem(PLAYBACK_SESSION_KEY, JSON.stringify(saved));
+  ready = isReady;
+  root = createRoot(container);
+  await act(async () => root.render(strict ? <StrictMode><Harness /></StrictMode> : <Harness />));
+  configureAudio();
+}
+it("waits for the library before restoring the track, queue, position and settings without autoplay", async () => {
+  await reloadWithBookmark(bookmark(), false);
+  expect(player.currentId).toBeUndefined();
+  expect(readPlaybackSession()?.position).toBe(5.5);
+  await act(async () => { ready = true; root.render(<Harness />); });
+  await act(async () => player.audioEvents.onLoadedMetadata());
+  expect(player.currentId).toBe("one");
+  expect(player.queue).toEqual(["one", "two"]);
+  expect(player.audioRef.current!.currentTime).toBe(5.5);
+  expect(player.volume).toBe(0.3);
+  expect(player.muted).toBe(true);
+  expect(player.playbackRate).toBe(1.25);
+  expect(player.shuffle).toBe(true);
+  expect(player.repeat).toBe(2);
+  expect(player.playing).toBe(false);
+  expect(play).not.toHaveBeenCalled();
+  await act(async () => { player.togglePlayback(); player.audioEvents.onPlaying(); });
+  expect(play).toHaveBeenCalledOnce();
+  expect(storage.recordPlay).not.toHaveBeenCalled();
+});
+it("saves the latest seek and page-exit position without rerendering the controller on clock ticks", async () => {
+  await act(async () => player.startTrack("one", ["one", "two"]));
+  await act(async () => { player.audioRef.current!.currentTime = 4; player.audioEvents.onSeeked(); });
+  expect(readPlaybackSession()?.position).toBe(4);
+  const before = renders;
+  await act(async () => { player.audioRef.current!.currentTime = 6; window.dispatchEvent(new Event("pagehide")); });
+  expect(readPlaybackSession()).toMatchObject({currentId: "one", position: 6, queue: ["one", "two"]});
+  expect(renders).toBe(before);
+});
+it("restores a YouTube segment paused and resumes at its saved relative position", async () => {
+  tracksRef.current.push({...song("video"), source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", youtubeStart: 30, youtubeEnd: 90, duration: 60});
+  await reloadWithBookmark(bookmark({currentId: "video", queue: ["video", "one"], position: 17}));
+  const media = player.youtube!.media;
+  const api = videoAPI();
+  await act(async () => media.attach(api));
+  expect(media.currentTime).toBe(17);
+  expect(player.playing).toBe(false);
+  expect(api.playVideo).not.toHaveBeenCalled();
+  expect(api.seekTo).not.toHaveBeenCalled();
+  await act(async () => player.togglePlayback());
+  expect(api.seekTo).toHaveBeenLastCalledWith(47, true);
+  expect(api.playVideo).toHaveBeenCalledOnce();
+});
+it("does not restore deleted tracks and restarts a completed track from the beginning", async () => {
+  await reloadWithBookmark(bookmark({currentId: "deleted"}));
+  expect(player.currentId).toBeUndefined();
+  expect(player.queue).toEqual(["one", "two"]);
+  await reloadWithBookmark(bookmark({ended: true, position: 12}));
+  await act(async () => player.audioEvents.onLoadedMetadata());
+  expect(player.audioRef.current!.currentTime).toBe(0);
+  await act(async () => { player.togglePlayback(); player.audioEvents.onPlaying(); });
+  expect(storage.recordPlay).toHaveBeenCalledOnce();
+});
+it("restores successfully through StrictMode's mount-cleanup-mount cycle", async () => {
+  await reloadWithBookmark(bookmark(), true, true);
+  await act(async () => player.audioEvents.onLoadedMetadata());
+  expect(player.currentId).toBe("one");
+  expect(player.audioRef.current!.currentTime).toBe(5.5);
+  expect(player.playing).toBe(false);
+  expect(play).not.toHaveBeenCalled();
 });

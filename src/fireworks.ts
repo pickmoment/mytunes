@@ -6,6 +6,25 @@ const random = (seed: number) => {
   return value - Math.floor(value);
 };
 
+export function fireworkPoint(x: number, y: number, radius: number, angle: number, speed: number, age: number, height: number) {
+  const distance = radius * 1.1 * speed * (1 - Math.exp(-age * 3.1));
+  return {
+    x: x + Math.cos(angle) * distance,
+    y: y + Math.sin(angle) * distance + height * 0.08 * age * age,
+  };
+}
+
+export function fireworkFlight(x: number, targetY: number, strength: number, elapsed: number, height: number) {
+  const duration = 0.28 + strength * 0.12;
+  const progress = Math.max(0, Math.min(1, elapsed / duration));
+  const rise = 1 - (1 - progress) ** 2;
+  return {
+    x: x - height * 0.08 * (1 - progress),
+    y: height - 5 + (targetY - height + 5) * rise,
+    burstAge: elapsed - duration,
+  };
+}
+
 export function drawFireworks({
   context, left, right, time: now, width, height, color, scale, light = false,
 }: {
@@ -28,7 +47,7 @@ export function drawFireworks({
         ];
   const bursts: { time: number; strength: number; pan: number }[] = [];
   for (const channel of channels) {
-    for (const pulse of recentPulses(channel.signal, now, 1.3)) {
+    for (const pulse of recentPulses(channel.signal, now, 1.8)) {
       const shared = bursts.find(
         (burst) => Math.abs(burst.time - pulse.time) < 0.035,
       );
@@ -46,18 +65,43 @@ export function drawFireworks({
     : [color, color, "#7fdde5", "#c4a7ff", "#f5bc88", "#9be4df"];
   const glintColor = light ? "#315a7c" : "#fff9e8";
   context.lineCap = "round";
-  // Each detected attack launches one burst; there is no clock-driven loop.
+  // Each detected attack launches a rocket, then explodes at the same endpoint.
   for (const burst of bursts.sort((a, b) => b.time - a.time).slice(0, 8)) {
     const strength = burst.strength ** 2 * scale;
     if (strength < 0.025) continue;
-    const age = now - burst.time;
+    const elapsed = now - burst.time;
     const life = 0.65 + strength * 0.5;
-    if (age > life) continue;
     const seed = Math.round(burst.time * 1000) + burst.pan * 173;
     const x = width * (0.5 + burst.pan * 0.2 + (random(seed) - 0.5) * 0.22);
-    const y = height - 9;
+    const y = height * (0.48 - strength * 0.16 + random(seed + 31) * 0.04);
+    const flight = fireworkFlight(x, y, strength, elapsed, height);
+    const age = flight.burstAge;
+    if (age > life) continue;
+    if (age < 0.14) {
+      const tail = fireworkFlight(x, y, strength, Math.max(0, elapsed - 0.13), height);
+      const trail = context.createLinearGradient(tail.x, tail.y, flight.x, flight.y);
+      trail.addColorStop(0, "transparent");
+      trail.addColorStop(1, color);
+      context.strokeStyle = trail;
+      context.beginPath();
+      context.moveTo(tail.x, tail.y);
+      context.lineTo(flight.x, flight.y);
+      const fade = age < 0 ? 1 : Math.max(0, 1 - age / 0.14);
+      context.globalAlpha = strength * fade * 0.18;
+      context.lineWidth = 4;
+      context.stroke();
+      context.globalAlpha = strength * fade * 0.8;
+      context.lineWidth = 1;
+      context.stroke();
+      context.fillStyle = glintColor;
+      context.globalAlpha = strength * fade;
+      context.beginPath();
+      context.arc(flight.x, flight.y, 0.8 + strength, 0, Math.PI * 2);
+      context.fill();
+    }
+    if (age < 0) continue;
     const radius =
-      Math.min(height * 0.4, width * 0.23) * (0.4 + strength * 0.7);
+      Math.min(height * 0.3, width * 0.23) * (0.4 + strength * 0.7);
     const progress = age / life;
     const flash = Math.exp(-age * 24) * strength;
     if (flash > 0.01) {
@@ -75,7 +119,7 @@ export function drawFireworks({
       context.globalAlpha = flash * 0.28;
       context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
-    // A quiet shock ring under the sparks gives strong kicks more weight.
+    // A circular shock ring expands from the explosion center.
     context.globalAlpha = Math.exp(-age * 8) * strength * 0.24;
     context.strokeStyle = color;
     context.lineWidth = 0.8;
@@ -83,8 +127,8 @@ export function drawFireworks({
     context.ellipse(
       x,
       y,
-      Math.max(0.2, radius * progress * 1.8),
-      Math.max(0.2, radius * progress * 0.12),
+      Math.max(0.2, radius * (1 - Math.exp(-progress * 4))),
+      Math.max(0.2, radius * (1 - Math.exp(-progress * 4))),
       0,
       0,
       Math.PI * 2,
@@ -94,28 +138,16 @@ export function drawFireworks({
     for (let i = 0; i < particles; i++) {
       const jitter = random(seed + i * 13.7);
       const angle =
-        (i / Math.max(1, particles - 1) - 0.5) * 1.6 + (jitter - 0.5) * 0.2;
+        (i / particles) * Math.PI * 2 + (jitter - 0.5) * 0.15;
       const speed = 0.6 + random(seed + i * 8.3 + 3) * 0.4;
-      const gravity = height * 5.5;
-      const peak = height * (0.07 + strength * 0.75) * speed;
-      const vertical =
-        Math.sqrt(2 * gravity * peak) * Math.cos(angle * 0.5);
-      const horizontal =
-        Math.sin(angle) *
-        Math.min(width * 0.65, height * 1.6) *
-        (0.4 + strength * 0.6) *
-        speed;
-      const particleLife = Math.min(life, (vertical * 2) / gravity);
+      const particleLife = life * (0.8 + jitter * 0.2);
       const t = Math.min(1, age / particleLife);
       const alpha =
         (1 - t) ** 1.15 *
         Math.min(1, age / 0.018) *
         (0.25 + strength * 0.75);
       if (alpha < 0.01) continue;
-      const point = (time: number) => ({
-        x: x + horizontal * time,
-        y: y - vertical * time + (gravity * time * time) / 2,
-      });
+      const point = (time: number) => fireworkPoint(x, y, radius, angle, speed, time, height);
       const head = point(age),
         tail = point(Math.max(0, age - 0.055 - jitter * 0.04));
       const tint =
@@ -194,7 +226,7 @@ export function drawFireworks({
     context.fillStyle = color;
     for (const offset of [-1, 0, 1]) {
       context.beginPath();
-      context.arc(width / 2 + offset * 8, height - 9, 0.8, 0, Math.PI * 2);
+      context.arc(width / 2 + offset * 8, height - 5, 0.8, 0, Math.PI * 2);
       context.fill();
     }
   }

@@ -31,7 +31,7 @@ export default function ExportLinksDialog({ tracks, playlists, results, selected
   function candidates(value: string): Track[] {
     const list = playlists.find(list => `playlist:${list.id}` === value);
     const ids = value === "selected" ? selectedIds : list?.trackIds;
-    return (value === "current" ? results : ids ? ids.map(id => tracks.find(track => track.id === id)).filter((track): track is Track => !!track) : tracks).filter(isLinkTrack);
+    return (value === "current" ? results : ids ? ids.map(id => tracks.find(track => track.id === id)).filter((track): track is Track => !!track) : tracks).filter(track => isLinkTrack(track) && (value === "current" || value === "selected" || !track.hidden));
   }
   const options = candidates(scope);
   const selected = options.filter(track => chosen.includes(track.id));

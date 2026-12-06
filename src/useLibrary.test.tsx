@@ -8,7 +8,7 @@ import type { Track } from "./types";
 
 vi.mock("./storage", () => ({
   storage: {
-    addTracks: vi.fn(), deleteTrack: vi.fn(), updateTags: vi.fn(), resetPlayCounts: vi.fn(),
+    patchTrack: vi.fn(), setTracksHidden: vi.fn(), addTracks: vi.fn(), deleteTrack: vi.fn(), deleteTracks: vi.fn(), updateTags: vi.fn(), resetPlayCounts: vi.fn(),
   }
 }));
 const song: Track = {
@@ -78,21 +78,59 @@ it("applies a tag batch without overwriting newer metadata or restoring deleted 
   expect(storage.updateTags).toHaveBeenCalledOnce();
 });
 
-it("adds all video segments while keeping the original and rejects duplicate ranges", async () => {
-  const video: Track = { ...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60 };
+it("generates saved video segments without changing the original visibility and skips existing ranges", async () => {
+  const video: Track = { ...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60, youtubeSegments: [{ title: "Part 1", start: 0, end: 10 }, { title: "Part 2", start: 10, end: 20 }] };
   await act(async () => library.replaceTracks([video]));
   vi.mocked(storage.addTracks).mockImplementation(async (tracks) => tracks);
-  await act(async () => { expect(await library.addYouTubeSegments(video, [{ title: "Part 1", start: 0, end: 10 }, { title: "Part 2", start: 10, end: 20 }])).toBe(true); });
+  await act(async () => { expect(await library.addYouTubeSegments(video)).toBe(true); });
   expect(library.tracks).toHaveLength(3);
   expect(library.tracks[0]).toBe(video);
-  await act(async () => { expect(await library.addYouTubeSegments(video, [{ title: "Duplicate", start: 10, end: 20 }])).toBe(false); });
+  expect(library.tracks[0].hidden).toBeUndefined();
+  await act(async () => { expect(await library.addYouTubeSegments(video)).toBe(true); });
   expect(storage.addTracks).toHaveBeenCalledOnce();
   expect(library.tracks).toHaveLength(3);
 });
 it("keeps the library unchanged when saving video segments fails", async () => {
-  const video: Track = { ...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60 };
+  const video: Track = { ...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60, youtubeSegments: [{ title: "Part 1", start: 0, end: 10 }] };
   await act(async () => library.replaceTracks([video]));
   vi.mocked(storage.addTracks).mockRejectedValueOnce(new Error("Quota exceeded"));
-  await act(async () => { expect(await library.addYouTubeSegments(video, [{ title: "Part 1", start: 0, end: 10 }])).toBe(false); });
+  await act(async () => { expect(await library.addYouTubeSegments(video)).toBe(false); });
   expect(library.tracks).toEqual([video]);
+});
+
+it("persists the source segment plan without generating or hiding songs", async () => {
+  const video: Track = {...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60};
+  await act(async () => library.replaceTracks([video]));
+  vi.mocked(storage.patchTrack).mockImplementation(async (_id, patch) => ({...video, ...patch}));
+  const plan = [{title: "Saved part", start: 0, end: 10}];
+  await act(async () => { expect(await library.saveYouTubeSegmentPlan(video, plan)).toBe(true); });
+  expect(library.tracks).toHaveLength(1);
+  expect(library.tracks[0]).toMatchObject({youtubeSegments: plan});
+  expect(library.tracks[0].hidden).toBeUndefined();
+  expect(storage.addTracks).not.toHaveBeenCalled();
+  expect(storage.setTracksHidden).not.toHaveBeenCalled();
+});
+it("changes only visibility and does not restore deleted tracks after a delayed hide", async () => {
+  let finish!: (value: Pick<Track, "id" | "hidden">[]) => void;
+  vi.mocked(storage.setTracksHidden).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  let pending!: Promise<boolean>;
+  await act(async () => { pending = library.setTracksHidden(["one", "two"], true); });
+  await act(async () => library.replaceTracks([{...song, title: "New title", playCount: 10}]));
+  await act(async () => { finish([{id: "one", hidden: true}, {id: "two", hidden: true}]); await pending; });
+  expect(library.tracks).toEqual([{...song, title: "New title", playCount: 10, hidden: true}]);
+});
+
+it("removes a selected batch without losing tracks added while deletion was pending", async () => {
+  let finish!: () => void;
+  vi.mocked(storage.deleteTracks).mockReturnValue(new Promise(resolve => {finish = resolve;}));
+  let pending!: Promise<void>;
+  await act(async () => {pending = library.deleteTracks(["one", "two"]);});
+  await act(async () => library.replaceTracks([...library.tracks, {...song, id: "new", title: "Newly imported"}]));
+  await act(async () => {finish(); await pending;});
+  expect(library.tracks.map(track => track.id)).toEqual(["new"]);
+});
+it("retains the selected library tracks after a failed deletion batch", async () => {
+  vi.mocked(storage.deleteTracks).mockRejectedValueOnce(new Error("Transaction failed"));
+  await act(async () => {await expect(library.deleteTracks(["one", "two"])).rejects.toThrow("Transaction failed");});
+  expect(library.tracks.map(track => track.id)).toEqual(["one", "two"]);
 });

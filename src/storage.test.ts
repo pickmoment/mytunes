@@ -303,3 +303,46 @@ it("saves segment batches atomically and rolls all new tracks back on a duplicat
   expect((await storage.tracks()).map(track => track.id).sort()).toEqual(["existing", "part-one", "part-two"]);
   expect(await storage.blob("part-one")).toBeUndefined();
 });
+
+it("persists source segment definitions and visibility without changing blobs or listening history", async () => {
+  await storage.addTrack(song());
+  const plan = [{title: "First part", start: 0, end: 10}];
+  await storage.patchTrack("song", {youtubeSegments: plan});
+  await storage.recordPlay("song");
+  await storage.setTracksHidden(["song", "missing"], true);
+  expect((await storage.tracks())[0]).toMatchObject({hidden: true, youtubeSegments: plan, playCount: 1, title: "Original"});
+  expect(await storage.blob("song")).toBeInstanceOf(Blob);
+  await storage.setTracksHidden(["song"], false);
+  expect((await storage.tracks())[0]).toMatchObject({hidden: false, youtubeSegments: plan, playCount: 1});
+});
+
+it("deletes selected tracks, blobs, history and playlist references in one transaction", async () => {
+  await storage.addTracks([song("one"), song("two"), song("keep")]);
+  await storage.recordPlay("one");
+  await storage.recordPlay("keep");
+  await storage.savePlaylist({id: "mix", name: "Mix", trackIds: ["one", "keep", "two"]});
+  await storage.savePlaylist({id: "other", name: "Other", trackIds: ["keep"]});
+  await storage.deleteTracks(["one", "two", "one", "missing"]);
+  expect((await storage.tracks()).map(track => track.id)).toEqual(["keep"]);
+  expect(await storage.blob("one")).toBeUndefined();
+  expect(await storage.blob("two")).toBeUndefined();
+  expect(await storage.blob("keep")).toBeInstanceOf(Blob);
+  const lists = await storage.playlists();
+  expect(lists.find(list => list.id === "mix")?.trackIds).toEqual(["keep"]);
+  expect(lists.find(list => list.id === "other")?.trackIds).toEqual(["keep"]);
+  expect(await storage.recordPlay("one")).not.toEqual(expect.arrayContaining([expect.objectContaining({id: "one"})]));
+});
+it("rolls back an entire deletion batch when one deletion fails", async () => {
+  await storage.addTracks([song("one"), song("two")]);
+  await storage.savePlaylist({id: "mix", name: "Mix", trackIds: ["one", "two"]});
+  const original = IDBObjectStore.prototype.delete;
+  const fail = vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function(this: IDBObjectStore, key) {
+    if (this.name === "listeningHistory" && key === "two") throw new Error("Forced deletion failure");
+    return original.call(this, key);
+  });
+  try { await expect(storage.deleteTracks(["one", "two"])).rejects.toThrow("Forced deletion failure"); }
+  finally { fail.mockRestore(); }
+  expect((await storage.tracks()).map(track => track.id).sort()).toEqual(["one", "two"]);
+  expect(await storage.blob("one")).toBeInstanceOf(Blob);
+  expect((await storage.playlists())[0].trackIds).toEqual(["one", "two"]);
+});

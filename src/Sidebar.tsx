@@ -6,6 +6,7 @@ import {
   GripVertical,
   Heart,
   History,
+  EyeOff,
   Info,
   Library,
   ListMusic,
@@ -137,7 +138,7 @@ export default function Sidebar({
         >
           <Library size={19} />
           <span>모든 음악</span>
-          <span className="nav-count">{tracks.length}</span>
+          <span className="nav-count">{tracks.filter(track => !track.hidden).length}</span>
         </button>
         <button
           className={`nav-item ${view === "favorites" ? "active" : ""}`}
@@ -146,7 +147,7 @@ export default function Sidebar({
           <Heart size={19} />
           <span>좋아하는 음악</span>
           <span className="nav-count">
-            {tracks.filter((t) => t.favorite).length}
+            {tracks.filter((t) => t.favorite && !t.hidden).length}
           </span>
         </button>
         <button
@@ -157,6 +158,7 @@ export default function Sidebar({
           <span>최근 재생</span>
           <span className="nav-count">{recentCount}</span>
         </button>
+        <button className={`nav-item ${view === "hidden" ? "active" : ""}`} onClick={() => changeView("hidden")}><EyeOff size={19} /><span>숨긴 음악</span><span className="nav-count">{tracks.filter(track => track.hidden).length}</span></button>
       </nav>
       <div className="nav-label playlist-label">
         플레이리스트
@@ -218,7 +220,7 @@ export default function Sidebar({
                 <span className="nav-count">
                   {
                     p.trackIds.filter((id) =>
-                      tracks.some((track) => track.id === id),
+                      tracks.some((track) => track.id === id && !track.hidden),
                     ).length
                   }
                 </span>

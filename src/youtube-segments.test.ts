@@ -22,3 +22,15 @@ describe("YouTube segment definitions", () => {
     [{ title: "One", start: 0, end: 10 }, { title: "Two", start: 9, end: 12 }],
   ])("rejects invalid or overlapping ranges", (...segments) => expect(() => createYouTubeSegments(source, segments)).toThrow());
 });
+
+it("recovers plans from legacy generated tracks without altering existing saved plans", async () => {
+  const {restoreYouTubeSegmentPlans} = await import("./youtube-segments");
+  const original = {...createYouTubeTrack("M7lc1UVf-VE", "Mix"), duration: 60};
+  const children = createYouTubeSegments(original, [{title: "One", start: 0, end: 10}, {title: "Two", start: 10, end: 20}]);
+  const restored = restoreYouTubeSegmentPlans([original, ...children]);
+  expect(restored[0].youtubeSegments).toEqual([{title: "One", start: 0, end: 10}, {title: "Two", start: 10, end: 20}]);
+  expect(restored[0].hidden).toBeUndefined();
+  expect(restored[1]).toBe(children[0]);
+  const cleared = {...original, youtubeSegments: []};
+  expect(restoreYouTubeSegmentPlans([cleared, ...children])[0]).toBe(cleared);
+});

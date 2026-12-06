@@ -17,19 +17,23 @@ export function useLibraryView(
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
   const selectedIds = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
   const selectedPlaylist = playlists.find((p) => p.id === view);
-  const recentTracks = useMemo(() => getRecentTracks(tracks), [tracks]);
+  const visibleTracks = useMemo(() => tracks.filter(track => !track.hidden), [tracks]);
+  const hiddenTracks = useMemo(() => tracks.filter(track => track.hidden), [tracks]);
+  const recentTracks = useMemo(() => getRecentTracks(visibleTracks), [visibleTracks]);
   const baseTracks = useMemo(
     () =>
-      view === "recent"
+      view === "hidden"
+        ? hiddenTracks
+        : view === "recent"
         ? recentTracks
         : view === "favorites"
-          ? tracks.filter((t) => t.favorite)
+          ? visibleTracks.filter((t) => t.favorite)
           : selectedPlaylist
             ? selectedPlaylist.trackIds
                 .map((id) => tracksById.get(id))
-                .filter((t): t is Track => !!t)
-            : tracks,
-    [tracks, tracksById, view, selectedPlaylist, recentTracks],
+                .filter((t): t is Track => !!t && !t.hidden)
+            : visibleTracks,
+    [visibleTracks, hiddenTracks, tracksById, view, selectedPlaylist, recentTracks],
   );
   const results = useMemo(
     () => filterTracks(baseTracks, filters, sort),
@@ -43,7 +47,7 @@ export function useLibraryView(
       ]).sort((a, b) => a.localeCompare(b, "ko")),
     [baseTracks, filters.tags],
   );
-  const selectedTracks = tracks.filter((t) => selectedIds.has(t.id));
+  const selectedTracks = (view === "hidden" ? hiddenTracks : visibleTracks).filter((t) => selectedIds.has(t.id));
   const allVisibleSelected =
     results.length > 0 && results.every((t) => selectedIds.has(t.id));
   const activeFilters = [
@@ -54,7 +58,9 @@ export function useLibraryView(
     filters.tags.length,
   ].filter(Boolean).length;
   const title =
-    view === "recent"
+    view === "hidden"
+      ? "숨긴 음악"
+      : view === "recent"
       ? "최근 재생"
       : view === "favorites"
         ? "좋아하는 음악"
@@ -88,7 +94,7 @@ export function useLibraryView(
   return {
     view, setView, changeView, filters, updateFilter, resetFilters, sort, setSort,
     layout, setLayout, showFilters, setShowFilters, selectedTrackIds, setSelectedTrackIds,
-    selectedPlaylist, recentTracks, baseTracks, results, availableTags,
+    selectedPlaylist, recentTracks, visibleTracks, hiddenTracks, baseTracks, results, availableTags,
     selectedTracks, allVisibleSelected, hasHiddenSelection, activeFilters, title,
     toggleTrackSelection, toggleVisibleSelection,
   };

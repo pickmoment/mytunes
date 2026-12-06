@@ -4,7 +4,7 @@ import type { TrackPatch } from "./track-updates";
 import { storage } from "./storage";
 import { readEmbeddedLyrics, resolveAudioBlob } from "./audio";
 import { LYRICS_VERSION } from "./lyrics";
-import { createYouTubeSegments } from "./youtube-segments";
+import { createYouTubeSegments, validateYouTubeSegments } from "./youtube-segments";
 import type { YouTubeSegment } from "./youtube-segments";
 import { youtubeVideoId } from "./youtube";
 import { mergePlayCounts } from "./listening-history";
@@ -18,6 +18,7 @@ export function useLibrary(notify: (message: string) => void) {
   );
   const [historySaving, setHistorySaving] = useState(false);
   const historyWriteBusy = useRef(false);
+  const generatingSegments = useRef(false);
   const [lyricsLoadingId, setLyricsLoadingId] = useState<string>();
   const lyricsRequests = useRef(new Set<string>());
   const replaceTracks = useCallback((next: Track[]) => {
@@ -133,21 +134,48 @@ export function useLibrary(notify: (message: string) => void) {
     await storage.deleteTrack(id);
     replaceTracks(tracksRef.current.filter((track) => track.id !== id));
   }
-  async function addYouTubeSegments(source: Track, segments: YouTubeSegment[]) {
+  async function deleteTracks(ids: string[]) {
+    const removed = new Set(ids);
+    await storage.deleteTracks([...removed]);
+    replaceTracks(tracksRef.current.filter(track => !removed.has(track.id)));
+  }
+  async function saveYouTubeSegmentPlan(source: Track, segments: YouTubeSegment[]) {
     try {
-      if (!tracksRef.current.some((track) => track.id === source.id)) throw new Error("원본 영상이 라이브러리에 없습니다.");
-      const tracks = createYouTubeSegments(source, segments);
-      const id = youtubeVideoId(source.url || "");
-      if (tracks.some((candidate) => tracksRef.current.some((track) => track.source === "youtube" && youtubeVideoId(track.url || "") === id && track.youtubeStart === candidate.youtubeStart && track.youtubeEnd === candidate.youtubeEnd)))
-        throw new Error("이미 추가한 구간이 있습니다. 해당 구간을 제외한 뒤 다시 저장해 주세요.");
-      const saved = await storage.addTracks(tracks);
-      replaceTracks([...tracksRef.current, ...saved]);
-      notify(`${saved.length}개 구간을 별도 곡으로 저장했어요.`);
-      return true;
+      const latest = tracksRef.current.find(track => track.id === source.id);
+      if (!latest) throw new Error("원본 영상이 라이브러리에 없습니다.");
+      const plan = validateYouTubeSegments(latest, segments, true);
+      return await persistTrack(storage.patchTrack(latest.id, { youtubeSegments: plan }));
     } catch (error) {
-      notify(error instanceof Error ? error.message : "구간을 저장하지 못했습니다.");
+      notify(error instanceof Error ? error.message : "구간 정보를 저장하지 못했습니다.");
       return false;
     }
+  }
+  async function addYouTubeSegments(source: Track) {
+    if (generatingSegments.current) return false;
+    generatingSegments.current = true;
+    try {
+      const latest = tracksRef.current.find(track => track.id === source.id);
+      if (!latest) throw new Error("원본 영상이 라이브러리에 없습니다.");
+      const tracks = createYouTubeSegments(latest, latest.youtubeSegments ?? []);
+      const id = youtubeVideoId(latest.url || "");
+      const candidates = tracks.filter(candidate => !tracksRef.current.some(track => track.source === "youtube" && youtubeVideoId(track.url || "") === id && track.youtubeStart === candidate.youtubeStart && track.youtubeEnd === candidate.youtubeEnd));
+      const saved = candidates.length ? await storage.addTracks(candidates) : [];
+      replaceTracks([...tracksRef.current, ...saved]);
+      notify(`${saved.length}곡을 생성했어요.${tracks.length > saved.length ? ` 이미 생성된 ${tracks.length - saved.length}개 구간은 건너뛰었어요.` : ""}`);
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "곡을 생성하지 못했습니다.");
+      return false;
+    } finally { generatingSegments.current = false; }
+  }
+  async function setTracksHidden(ids: string[], hidden: boolean) {
+    try {
+      const saved = await storage.setTracksHidden(ids, hidden);
+      const changed = new Set(saved.map(track => track.id));
+      replaceTracks(tracksRef.current.map(track => changed.has(track.id) ? { ...track, hidden } : track));
+      notify(hidden ? `${saved.length}곡을 숨겼어요. ‘숨긴 음악’에서 다시 표시할 수 있어요.` : `${saved.length}곡을 다시 표시했어요.`);
+      return true;
+    } catch { notify("표시 상태를 저장하지 못했어요. 다시 시도해 주세요."); return false; }
   }
   function updateDuration(id: string, duration: number) {
     const track = tracksRef.current.find((item) => item.id === id);
@@ -165,8 +193,11 @@ export function useLibrary(notify: (message: string) => void) {
     toggleFavorite: async (track: Track) => { await persistTrack(storage.toggleFavorite(track.id)); },
     updateTags,
     deleteTrack,
+    deleteTracks,
     updateDuration,
     addYouTubeSegments,
+    saveYouTubeSegmentPlan,
+    setTracksHidden,
     historySaving,
     applyListeningHistory,
     manageListeningHistory,

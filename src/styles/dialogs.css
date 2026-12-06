@@ -407,3 +407,35 @@
 }
 
 .link-import-button { margin-top: 10px; }
+
+.delete-track-list { list-style: none; padding: 0; margin: 16px 0; max-height: min(35vh, 280px); overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.delete-track-list li { padding: 10px 12px; display: grid; gap: 4px; border-bottom: 1px solid var(--border); }
+.delete-track-list li:last-child { border-bottom: 0; }
+.delete-track-list strong { font-size: 12px; overflow-wrap: anywhere; }
+.delete-track-list span { font-size: 11px; color: var(--muted); }
+.dialog-actions .delete-confirm { background: #b74b42; border-color: #b74b42; color: #fff; }
+.dialog-actions .delete-confirm:hover:not(:disabled) { background: #a43c34; }
+
+.dialog.track-details { width: 540px; padding: 22px; }
+.track-details h2 { font-size: 18px; margin: 0; }
+.track-details .edit-track-summary { margin-top: 12px; padding-bottom: 10px; gap: 10px; }
+.track-details .edit-track-summary > .cover { width: 44px; height: 44px; flex-shrink: 0; }
+.track-details .edit-track-summary > div:last-child { gap: 4px; }
+.track-details .edit-track-summary strong { font-size: 12px; }
+.track-details .lyrics-detail-status { margin: 7px 0; }
+.track-details .form-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 8px; }
+.track-details .form-grid > .form-label { grid-column: span 2; min-width: 0; margin-top: 9px; gap: 5px; }
+.track-details .form-grid > .detail-title, .track-details .form-grid > .tag-field { grid-column: 1 / -1; }
+.track-details .form-grid > .detail-half { grid-column: span 3; }
+.track-details .form-label input { padding: 7px 9px; min-height: 33px; font-size: 11px; }
+.track-quick-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0 8px; }
+.track-quick-actions .secondary, .track-source-link { display: inline-flex; align-items: center; gap: 5px; padding: 7px 8px; min-height: 30px; font-size: 10px; }
+.track-source-link { color: var(--accent-text, var(--accent)); margin-left: auto; }
+.track-details .youtube-segments { margin: 10px 0; padding: 10px; }
+.track-more { margin-top: 9px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.track-more > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted); font-size: 11px; }
+.track-details .metadata-reset, .track-details .play-count-reset { margin-top: 10px; padding-top: 10px; }
+.track-details .metadata-reset p, .track-details .play-count-reset span { line-height: 1.6; }
+.track-details .dialog-actions { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.track-details .dialog-actions .primary { min-height: 34px; padding: 8px 12px; }
+@media (max-width: 640px) { .dialog.track-details { padding: 18px; } .track-details h2 { font-size: 17px; } }

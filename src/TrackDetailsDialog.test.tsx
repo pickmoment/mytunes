@@ -84,7 +84,7 @@ it("preserves typed input while live track metadata and history update", async (
 
 const video: Track = { ...track, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE" };
 function refreshVideo() {
-  return [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "YouTube 정보 가져오기")!;
+  return [...container.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === "YouTube 정보 가져오기")!;
 }
 it("stages metadata for an existing video and preserves unrelated form edits until save", async () => {
   vi.mocked(readYouTubeMetadata).mockResolvedValue({ title: "Video title", artist: "Channel", artwork: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" });

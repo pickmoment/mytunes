@@ -33,3 +33,12 @@ describe("portable link collections", () => {
     { source: "url", url: "https://example.com/a.mp3", youtubeStart: 0, youtubeEnd: 2 },
   ])("rejects an invalid record without returning a partially imported collection", track => expect(() => importLinkTracks(JSON.stringify({format: "mytunes-links", version: 1, tracks: [JSON.parse(exportLinkTracks([video])).tracks[0], track]}))).toThrow());
 });
+
+it("preserves source segment plans without generating songs or copying the sender's visibility preference", () => {
+  const source = {...video, hidden: true, youtubeSegments: [{title: "Saved only", start: 1, end: 20}]};
+  const imported = importLinkTracks(exportLinkTracks([source]));
+  expect(imported).toHaveLength(1);
+  expect(imported[0].youtubeSegments).toEqual(source.youtubeSegments);
+  expect(imported[0].hidden).toBeUndefined();
+  expect(imported[0].youtubeStart).toBeUndefined();
+});

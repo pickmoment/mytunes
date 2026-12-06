@@ -5,9 +5,12 @@ import { storage } from "./storage";
 import { YouTubeMedia } from "./youtube-media";
 import type { PlaybackMedia } from "./youtube-media";
 import { youtubeVideoId } from "./youtube";
+import { readPlaybackSession, writePlaybackSession } from "./playback-session";
 
 type SegmentLoop = { trackId: string; start: number; end: number };
+type ResumeOptions = { position: number; counted: boolean };
 interface PlaybackOptions {
+  ready?: boolean;
   tracksRef: RefObject<Track[]>;
   results: Track[];
   notify: (message: string) => void;
@@ -16,16 +19,22 @@ interface PlaybackOptions {
 }
 
 export function usePlayback({
+  ready = true,
   tracksRef,
   results,
   notify,
   onRecord,
   onDuration,
 }: PlaybackOptions) {
+  const [savedSession] = useState(readPlaybackSession);
+  const restored = useRef(false);
+  const lastSaved = useRef(0);
+  const lastCheckpoint = useRef(savedSession);
+  const pendingSeek = useRef<{ id: string; position: number } | null>(null);
   const [queue, setQueue] = useState<string[]>([]);
   const [currentId, setCurrentId] = useState<string>();
   const [playing, setPlaying] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(1);
+  const [playbackRate, setPlaybackRate] = useState(savedSession?.playbackRate ?? 1);
   const [sleepDeadline, setSleepDeadline] = useState<number | null>(null);
   const [sleepSeconds, setSleepSeconds] = useState(0);
   const sleepPausedRef = useRef(false);
@@ -33,10 +42,10 @@ export function usePlayback({
   const segmentLoopRef = useRef(segmentLoop);
   segmentLoopRef.current = segmentLoop;
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.7);
-  const [muted, setMuted] = useState(false);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState<0 | 1 | 2>(0);
+  const [volume, setVolume] = useState(savedSession?.volume ?? 0.7);
+  const [muted, setMuted] = useState(savedSession?.muted ?? false);
+  const [shuffle, setShuffle] = useState(savedSession?.shuffle ?? false);
+  const [repeat, setRepeat] = useState<0 | 1 | 2>(savedSession?.repeat ?? 0);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [youtube, setYoutube] = useState<{ media: YouTubeMedia; videoId: string }>();
   const youtubeRef = useRef<YouTubeMedia | null>(null);
@@ -46,6 +55,70 @@ export function usePlayback({
   const playbackCounted = useRef(false);
   const previousUrl = useRef<string | undefined>(undefined);
   const getAudioElement = useCallback(() => audioRef.current, []);
+  const sessionState = useRef({ currentId, queue, volume, muted, playbackRate, shuffle, repeat });
+  sessionState.current = { currentId, queue, volume, muted, playbackRate, shuffle, repeat };
+  const saveCheckpoint = useCallback((force = false, override?: PlaybackMedia | null) => {
+    if (!restored.current) return;
+    const now = Date.now();
+    if (!force && now - lastSaved.current < 1000) return;
+    const state = sessionState.current;
+    const media = override ?? youtubeRef.current ?? audioRef.current;
+    const matching = !!state.currentId && media?.dataset.trackId === state.currentId;
+    const waiting = pendingSeek.current && pendingSeek.current.id === state.currentId ? pendingSeek.current.position : undefined;
+    const previous = lastCheckpoint.current && lastCheckpoint.current.currentId === state.currentId ? lastCheckpoint.current.position : 0;
+    const position = state.currentId ? waiting ?? (matching ? media.currentTime : previous) : 0;
+    const snapshot = {
+      version: 1 as const, ...state,
+      position: Number.isFinite(position) ? Math.max(0, position) : 0,
+      counted: !!state.currentId && playbackCounted.current,
+      ended: matching && media.ended,
+    };
+    lastSaved.current = now;
+    lastCheckpoint.current = snapshot;
+    writePlaybackSession(snapshot);
+  }, []);
+  const applyPendingSeek = () => {
+    const pending = pendingSeek.current, audio = audioRef.current;
+    if (!pending || !audio || audio.dataset.trackId !== pending.id || audio.readyState < 1 || !Number.isFinite(audio.duration)) return;
+    try {
+      audio.currentTime = Math.min(pending.position, Math.max(0, audio.duration - 0.05));
+      pendingSeek.current = null;
+      saveCheckpoint(true);
+    } catch { /* Some browsers need loadedmetadata before seeking. */ }
+  };
+  useEffect(() => {
+    if (!ready || restored.current) return;
+    const saved = savedSession;
+    const track = tracksRef.current.find(track => track.id === saved?.currentId);
+    const known = new Set(tracksRef.current.filter(track => !track.hidden).map(track => track.id));
+    const ids = (saved?.queue ?? []).filter(id => known.has(id));
+    if (!track) {
+      restored.current = true;
+      setQueue(ids);
+      return;
+    }
+    let active = true;
+    if (!ids.includes(track.id)) ids.unshift(track.id);
+    const position = saved!.ended ? 0 : Math.min(saved!.position, track.duration > 0 ? Math.max(0, track.duration - 0.05) : Infinity);
+    void startTrack(track.id, ids, { position, counted: !saved!.ended && saved!.counted }).then(() => {
+      if (active) restored.current = true;
+    });
+    return () => { active = false; };
+  }, [ready]);
+  useEffect(() => {
+    saveCheckpoint(true);
+  }, [currentId, queue, volume, muted, playbackRate, shuffle, repeat, youtube, saveCheckpoint]);
+  useEffect(() => {
+    const save = () => saveCheckpoint(true);
+    window.addEventListener("pagehide", save);
+    window.addEventListener("beforeunload", save);
+    document.addEventListener("visibilitychange", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      window.removeEventListener("beforeunload", save);
+      document.removeEventListener("visibilitychange", save);
+    };
+  }, [saveCheckpoint]);
   useEffect(() => {
     const media = getMedia();
     if (media) {
@@ -58,15 +131,16 @@ export function usePlayback({
     if (media) media.playbackRate = playbackRate;
     if (audioRef.current) audioRef.current.preservesPitch = true;
   }, [playbackRate, youtube]);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => {
+      saveCheckpoint(true, youtubeRef.current ?? audio);
       ++playRequest.current;
       youtubeRef.current?.pause();
-      if (previousUrl.current?.startsWith("blob:"))
-        URL.revokeObjectURL(previousUrl.current);
-    },
-    [],
-  );
+      audio?.pause();
+      if (previousUrl.current?.startsWith("blob:")) URL.revokeObjectURL(previousUrl.current);
+    };
+  }, [saveCheckpoint]);
   useEffect(() => {
     if (!sleepDeadline) return;
     let fired = false;
@@ -161,7 +235,8 @@ export function usePlayback({
     }
     next(1, true);
   }
-  async function startTrack(id: string, ids?: string[]) {
+  async function startTrack(id: string, ids?: string[], resume?: ResumeOptions) {
+    if (!resume) restored.current = true;
     const track = tracksRef.current.find((t) => t.id === id),
       audio = audioRef.current;
     if (!track || !audio) return;
@@ -173,7 +248,7 @@ export function usePlayback({
     }
     if (ids) setQueue(ids);
     const active = getMedia();
-    if (id === active?.dataset.trackId && (youtubeRef.current || audio.src)) {
+    if (!resume && id === active?.dataset.trackId && (youtubeRef.current || audio.src)) {
       if (active.ended) playbackCounted.current = false;
       try {
         await active.play();
@@ -183,6 +258,7 @@ export function usePlayback({
       return;
     }
     active?.pause();
+    pendingSeek.current = null;
     setPlaying(false);
     youtubeRef.current = null;
     setYoutube(undefined);
@@ -201,11 +277,12 @@ export function usePlayback({
       media.volume = volume;
       media.muted = muted;
       media.playbackRate = playbackRate;
+      if (resume) { media.pause(); media.currentTime = resume.position; }
       youtubeRef.current = media;
       setYoutube({ media, videoId });
       setCurrentId(id);
       setDuration(track.duration);
-      playbackCounted.current = false;
+      playbackCounted.current = resume?.counted ?? false;
       return;
     }
     let blob: Blob | undefined;
@@ -234,13 +311,19 @@ export function usePlayback({
     setCurrentId(id);
 
     setDuration(track.duration);
-    playbackCounted.current = false;
+    playbackCounted.current = resume?.counted ?? false;
+    if (resume) pendingSeek.current = { id, position: resume.position };
     audio.dataset.trackId = id;
     audio.src = source;
     audio.load();
     audio.defaultPlaybackRate = playbackRate;
     audio.playbackRate = playbackRate;
     audio.preservesPitch = true;
+    if (resume) {
+      try { audio.currentTime = resume.position; } catch { /* Retry when metadata arrives. */ }
+      applyPendingSeek();
+      return;
+    }
     try {
       await audio.play();
     } catch (error) {
@@ -276,7 +359,7 @@ export function usePlayback({
     }
   }
   function playResults(random = false) {
-    const ids = results.map((t) => t.id);
+    const ids = results.filter(t => !t.hidden).map((t) => t.id);
     if (!ids.length) return;
     if (random) {
       for (let i = ids.length - 1; i > 0; i--) {
@@ -287,10 +370,10 @@ export function usePlayback({
     void startTrack(ids[0], ids);
   }
   function next(direction = 1, ended = false) {
-    const availableIds = new Set(tracksRef.current.map((track) => track.id));
+    const availableIds = new Set(tracksRef.current.filter(track => !track.hidden).map((track) => track.id));
     const ids = queue.filter((id) => availableIds.has(id));
     if (!ids.length) return;
-    if (ended && repeat === 2) {
+    if (ended && repeat === 2 && availableIds.has(currentId || "")) {
       const media = getMedia();
       if (media) {
         playbackCounted.current = false;
@@ -301,7 +384,11 @@ export function usePlayback({
       return;
     }
     const index = ids.indexOf(currentId || "");
-    let nextIndex = index + direction;
+    const previousIndex = queue.indexOf(currentId || "");
+    const adjacent = direction > 0
+      ? queue.slice(previousIndex + 1).find(id => availableIds.has(id))
+      : queue.slice(0, Math.max(0, previousIndex)).reverse().find(id => availableIds.has(id));
+    let nextIndex = index >= 0 ? index + direction : adjacent ? ids.indexOf(adjacent) : direction > 0 ? ids.length : -1;
     if (shuffle && direction > 0 && ids.length > 1) {
       const choices = ids.filter((id) => id !== currentId);
       void startTrack(choices[Math.floor(Math.random() * choices.length)]);
@@ -340,6 +427,7 @@ export function usePlayback({
     const audio = getMedia();
     if (audio && Number.isFinite(time) && Number.isFinite(audio.duration))
       audio.currentTime = Math.max(0, Math.min(time, audio.duration));
+    saveCheckpoint(true);
   }
   function clearSegmentLoop() {
     segmentLoopRef.current = null;
@@ -349,6 +437,7 @@ export function usePlayback({
     setQueue((previous) => previous.filter((value) => value !== id));
     if (getMedia()?.dataset.trackId === id) {
       ++playRequest.current;
+      pendingSeek.current = null;
       getMedia()?.pause();
       youtubeRef.current = null;
       setYoutube(undefined);
@@ -366,9 +455,13 @@ export function usePlayback({
   }
   const mediaEvents = {
     onPlay: () => setPlaying(true),
-    onPlaying: () => void recordPlayback(),
-    onPause: () => setPlaying(false),
+    onPlaying: () => { void recordPlayback(); saveCheckpoint(true); },
+    onPause: () => { setPlaying(false); saveCheckpoint(true); },
+    onTimeUpdate: () => saveCheckpoint(),
+    onSeeked: () => saveCheckpoint(true),
+    onLoadedMetadata: applyPendingSeek,
     onDurationChange: () => {
+      if (!youtubeRef.current) applyPendingSeek();
       const audio = getMedia();
       const value = audio?.duration;
       if (value && Number.isFinite(value)) {
@@ -377,6 +470,7 @@ export function usePlayback({
       }
     },
     onEnded: () => {
+      saveCheckpoint(true);
       setPlaying(false);
       handleEnded();
     },
@@ -400,6 +494,7 @@ export function usePlayback({
       durationchange: () => latestEvents.current.onDurationChange(),
       error: () => latestEvents.current.onError(),
       ratechange: () => setPlaybackRate(media.playbackRate),
+      timeupdate: () => latestEvents.current.onTimeUpdate(),
     };
     const listeners = Object.entries(bindings).map(([name, listener]) => {
       const guarded = () => { if (youtubeRef.current === media) listener(); };
@@ -416,6 +511,9 @@ export function usePlayback({
     onEnded: () => { if (!youtubeRef.current) mediaEvents.onEnded(); },
     onDurationChange: () => { if (!youtubeRef.current) mediaEvents.onDurationChange(); },
     onError: () => { if (!youtubeRef.current) mediaEvents.onError(); },
+    onTimeUpdate: () => { if (!youtubeRef.current) mediaEvents.onTimeUpdate(); },
+    onSeeked: () => { if (!youtubeRef.current) mediaEvents.onSeeked(); },
+    onLoadedMetadata: () => { if (!youtubeRef.current) mediaEvents.onLoadedMetadata(); },
   };
   return {
     youtube,

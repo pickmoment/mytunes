@@ -173,11 +173,7 @@
   width: var(--player-design-width);
   border-left: 1px solid var(--border);
   overflow: hidden;
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--surface) 72%, #071725),
-    color-mix(in srgb, var(--surface) 92%, #071725)
-  );
+  background: transparent;
   display: grid;
   place-items: center;
   pointer-events: auto;
@@ -211,13 +207,6 @@
   display: block;
   width: 100%;
   height: 100%;
-}
-.player-design-zone[data-visual-scheme="light"] {
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--surface) 82%, #9abfce),
-    color-mix(in srgb, var(--surface) 94%, #d9e6ef)
-  );
 }
 .player-right > .lyrics-toggle[aria-pressed="true"] {
   background: var(--accent-soft);

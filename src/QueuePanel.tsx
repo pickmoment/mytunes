@@ -18,6 +18,7 @@ export default function QueuePanel({
   onClose,
   onPlay,
 }: QueuePanelProps) {
+  const visibleQueue = queue.filter(id => { const track = tracksById.get(id); return track && !track.hidden; });
   return (
     <aside className="queue-panel" aria-label="재생 대기열">
       <div className="queue-heading">
@@ -30,9 +31,9 @@ export default function QueuePanel({
         </IconButton>
       </div>
       <p className="queue-description">
-        재생을 시작한 결과 목록 · {queue.length}곡
+        재생을 시작한 결과 목록 · {visibleQueue.length}곡
       </p>
-      {!queue.length && (
+      {!visibleQueue.length && (
         <div className="queue-empty">
           <ListMusic size={30} />
           <p>
@@ -43,7 +44,7 @@ export default function QueuePanel({
         </div>
       )}
       <div className="queue-list">
-        {queue.map((id, index) => {
+        {visibleQueue.map((id, index) => {
           const track = tracksById.get(id);
           return track ? (
             <button

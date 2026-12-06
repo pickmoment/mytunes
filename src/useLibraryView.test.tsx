@@ -6,12 +6,13 @@ import { useLibraryView, type LibraryView } from "./useLibraryView";
 import { emptyFilters } from "./library";
 import type { Track } from "./types";
 
-const tracks: Track[] = [
+const initialTracks: Track[] = [
   { id: "one", title: "Morning", favorite: true, addedAt: 1, lastPlayedAt: 20, tags: ["Walk"] },
   { id: "two", title: "Evening", favorite: false, addedAt: 2, lastPlayedAt: 30, tags: ["Drive"] },
 ].map((track) => ({ artist: "Artist", album: "", genre: "", duration: 10,
   source: "local", format: "WAV", size: 10, analysis: "done", ...track }));
-const tracksById = new Map(tracks.map((track) => [track.id, track]));
+let tracks = initialTracks;
+let tracksById = new Map(tracks.map((track) => [track.id, track]));
 const playlists = [{ id: "list", name: "My list", trackIds: ["missing", "two", "one"] }];
 let root: Root;
 let view: LibraryView;
@@ -21,6 +22,8 @@ function Harness() {
 }
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  tracks = initialTracks;
+  tracksById = new Map(tracks.map(track => [track.id, track]));
   root = createRoot(document.createElement("div"));
   await act(async () => root.render(<Harness />));
 });
@@ -67,4 +70,18 @@ it("can clear filters while retaining the query and selected tag choices", async
   expect(view.filters).toEqual({ ...emptyFilters, query: "Morning" });
   await act(async () => view.resetFilters());
   expect(view.filters).toEqual(emptyFilters);
+});
+
+it("excludes hidden tracks from normal collections, search, favorites, recents and playlists, and can list them separately", async () => {
+  tracks = [initialTracks[0], {...initialTracks[1], hidden: true, favorite: true}];
+  tracksById = new Map(tracks.map(track => [track.id, track]));
+  await act(async () => root.render(<Harness />));
+  expect(view.results.map(track => track.id)).toEqual(["one"]);
+  for (const name of ["favorites", "recent", "list"]) {
+    await act(async () => view.changeView(name));
+    expect(view.results.map(track => track.id)).toEqual(["one"]);
+  }
+  await act(async () => view.changeView("hidden"));
+  expect(view.title).toBe("숨긴 음악");
+  expect(view.results.map(track => track.id)).toEqual(["two"]);
 });
