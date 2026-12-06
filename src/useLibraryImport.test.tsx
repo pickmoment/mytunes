@@ -7,13 +7,15 @@ import { useLibraryImport } from "./useLibraryImport";
 import { storage } from "./storage";
 import { analyzeAudio, fetchAudio, readTrack } from "./audio";
 import type { FormEvent } from "react";
+import { exportLinkTracks } from "./link-transfer";
+import { createYouTubeTrack } from "./youtube";
 import { readYouTubeMetadata } from "./youtube";
 import { AppError } from "./app-errors";
 import type { Playlist, Track } from "./types";
 
 vi.mock("./storage", () => ({
   storage: {
-    tracks: vi.fn(), playlists: vi.fn(), addTrack: vi.fn(), completeAnalysis: vi.fn(),
+    tracks: vi.fn(), playlists: vi.fn(), addTrack: vi.fn(), addTracks: vi.fn(), completeAnalysis: vi.fn(),
   }
 }));
 vi.mock("./audio", () => ({
@@ -161,4 +163,41 @@ it("still saves a YouTube link if metadata is blocked or times out", async () =>
   expect(tracks[0]).toMatchObject({ title: "YouTube · M7lc1UVf-VE", artist: "YouTube", source: "youtube" });
   expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("영상 정보는 읽지 못했지만"));
   expect(library.busy).toBe("");
+});
+
+it("imports portable links in one batch without network requests and skips duplicates", async () => {
+  vi.mocked(storage.addTracks).mockImplementation(async tracks => tracks);
+  const video = createYouTubeTrack("M7lc1UVf-VE", "Full video");
+  const contents = exportLinkTracks([video, video, { ...video, id: "part", title: "Part", youtubeStart: 10, youtubeEnd: 20, duration: 10 }]);
+  const file = new File([contents], "links.json", {type: "application/json"});
+  await act(async () => library.importLinkFile(file));
+  expect(storage.addTracks).toHaveBeenCalledOnce();
+  expect(tracks).toHaveLength(2);
+  expect(tracks[1]).toMatchObject({ youtubeStart: 10, youtubeEnd: 20 });
+  expect(fetchAudio).not.toHaveBeenCalled();
+  expect(readYouTubeMetadata).not.toHaveBeenCalled();
+  await act(async () => library.importLinkFile(file));
+  expect(storage.addTracks).toHaveBeenCalledOnce();
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("중복 3개"));
+});
+it("keeps existing tracks unchanged and allows retry after a failed portable-link save", async () => {
+  vi.mocked(storage.addTracks).mockRejectedValueOnce(new Error("Quota exceeded"));
+  const file = new File([exportLinkTracks([createYouTubeTrack("M7lc1UVf-VE", "Video")])], "links.json");
+  await act(async () => library.importLinkFile(file));
+  expect(tracks).toEqual([]);
+  expect(library.busy).toBe("");
+  expect(library.urlError).toBe("Quota exceeded");
+  vi.mocked(storage.addTracks).mockImplementation(async tracks => tracks);
+  await act(async () => library.importLinkFile(file));
+  expect(tracks).toHaveLength(1);
+});
+
+it("adds only approved shared tracks and keeps shared video ranges distinct", async () => {
+  vi.mocked(storage.addTracks).mockImplementation(async tracks => tracks);
+  const video = createYouTubeTrack("M7lc1UVf-VE", "Shared video");
+  await act(async () => { expect(await library.importSharedLinks([video, { ...video, id: "part", youtubeStart: 10, youtubeEnd: 20, duration: 10 }])).toBe(true); });
+  expect(tracks).toHaveLength(2);
+  await act(async () => { expect(await library.importSharedLinks([video])).toBe(true); });
+  expect(storage.addTracks).toHaveBeenCalledOnce();
+  expect(closeModal).not.toHaveBeenCalled();
 });

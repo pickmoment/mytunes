@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import {
   Activity,
@@ -42,7 +42,7 @@ import TrackCollection from "./TrackCollection";
 import QueuePanel from "./QueuePanel";
 import Sidebar from "./Sidebar";
 import { usePlayback } from "./usePlayback";
-import TrackDetailsDialog from "./TrackDetailsDialog";
+const TrackDetailsDialog = lazy(() => import("./TrackDetailsDialog"));
 import AppearanceDialog from "./AppearanceDialog";
 import PlaylistComposerDialog from "./PlaylistComposerDialog";
 import PlaylistRenameDialog from "./PlaylistRenameDialog";
@@ -54,8 +54,10 @@ import { usePlayerShortcuts } from "./usePlayerShortcuts";
 import LibraryToolbar from "./LibraryToolbar";
 import SelectionToolbar from "./SelectionToolbar";
 
+const SharedLinksDialog = lazy(() => import("./SharedLinksDialog"));
+const ExportLinksDialog = lazy(() => import("./ExportLinksDialog"));
 type Modal =
-  "add" | "playlist" | "about" | "theme" | "rename-playlist" | "tags" | null;
+  "add" | "playlist" | "about" | "theme" | "rename-playlist" | "tags" | "export-links" | null;
 export default function App() {
   const { typography, selectTypography } = useTypography();
   const { theme, selectTheme } = useTheme();
@@ -78,6 +80,23 @@ export default function App() {
   const [addTab, setAddTab] = useState<"file" | "url">("file");
   const [modal, setModal] = useState<Modal>(null);
   const [editing, setEditing] = useState<Track | null>(null);
+  const [sharedHash, setSharedHash] = useState<string | null>(() => new URLSearchParams(window.location.hash.slice(1)).has("share") ? window.location.hash : null);
+  useEffect(() => {
+    const receive = () => {
+      const hash = window.location.hash;
+      const shared = new URLSearchParams(hash.slice(1)).has("share");
+      setSharedHash(shared ? hash : null);
+      if (shared) { setModal(null); setEditing(null); }
+    };
+    window.addEventListener("hashchange", receive);
+    return () => window.removeEventListener("hashchange", receive);
+  }, []);
+  const closeShared = useCallback(() => {
+    setSharedHash(null);
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    hash.delete("share");
+    history.replaceState(null, "", window.location.pathname + window.location.search + (hash.size ? `#${hash}` : ""));
+  }, []);
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -468,6 +487,7 @@ export default function App() {
               </div>
             </div>
             <LibraryToolbar
+              onExportLinks={() => setModal("export-links")}
               filters={filters} updateFilter={libraryView.updateFilter} resetFilters={resetFilters}
               sort={libraryView.sort} setSort={libraryView.setSort}
               showFilters={libraryView.showFilters} setShowFilters={libraryView.setShowFilters}
@@ -704,8 +724,10 @@ export default function App() {
         setLyricsOpen={setLyricsOpen}
         setQueueOpen={setQueueOpen}
       />
+      {sharedHash && <Suspense fallback={null}><SharedLinksDialog key={sharedHash} hash={sharedHash} existing={tracks} ready={ready} importing={!!busy} onImport={importer.importSharedLinks} close={closeShared} /></Suspense>}
       <AppearanceDialog open={modal === "theme"} theme={theme} selectTheme={selectTheme}
         typography={typography} selectTypography={selectTypography} closeModal={closeModal} />
+      {modal === "export-links" && <Suspense fallback={null}><ExportLinksDialog tracks={tracks} playlists={playlists} results={results} selectedIds={selectedTrackIds} close={closeModal} /></Suspense>}
       <AddMusicDialog open={modal === "add"} importer={importer} initialTab={addTab}
         onChooseFile={() => fileRef.current?.click()} closeModal={closeModal} />
       <BulkTagsDialog open={modal === "tags"} selectedTracks={selectedTracks} tagSuggestions={tagSuggestions}
@@ -715,7 +737,7 @@ export default function App() {
         playlists={playlists} tracksById={tracksById} closeModal={closeModal} />
       <AboutDialog open={modal === "about"} closeModal={closeModal} />
       {editing && (
-        <TrackDetailsDialog
+        <Suspense fallback={null}><TrackDetailsDialog
           key={editing.id}
           track={tracksById.get(editing.id) ?? editing}
           tagSuggestions={tagSuggestions}
@@ -725,10 +747,11 @@ export default function App() {
           notify={notify}
           onSave={(id, patch) => library.patchTrack(id, patch)}
           onCheckLyrics={loadTrackLyrics}
+          onCreateSegments={library.addYouTubeSegments}
           onResetPlayCount={(id) => manageListeningHistory("reset", [id])}
           onAddToPlaylist={(id) => openPlaylistComposer([id])}
           onRemove={removeTrack}
-        />
+        /></Suspense>
       )}
       {dragging && (
         <div

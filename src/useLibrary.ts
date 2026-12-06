@@ -4,6 +4,9 @@ import type { TrackPatch } from "./track-updates";
 import { storage } from "./storage";
 import { readEmbeddedLyrics, resolveAudioBlob } from "./audio";
 import { LYRICS_VERSION } from "./lyrics";
+import { createYouTubeSegments } from "./youtube-segments";
+import type { YouTubeSegment } from "./youtube-segments";
+import { youtubeVideoId } from "./youtube";
 import { mergePlayCounts } from "./listening-history";
 
 export function useLibrary(notify: (message: string) => void) {
@@ -130,6 +133,22 @@ export function useLibrary(notify: (message: string) => void) {
     await storage.deleteTrack(id);
     replaceTracks(tracksRef.current.filter((track) => track.id !== id));
   }
+  async function addYouTubeSegments(source: Track, segments: YouTubeSegment[]) {
+    try {
+      if (!tracksRef.current.some((track) => track.id === source.id)) throw new Error("원본 영상이 라이브러리에 없습니다.");
+      const tracks = createYouTubeSegments(source, segments);
+      const id = youtubeVideoId(source.url || "");
+      if (tracks.some((candidate) => tracksRef.current.some((track) => track.source === "youtube" && youtubeVideoId(track.url || "") === id && track.youtubeStart === candidate.youtubeStart && track.youtubeEnd === candidate.youtubeEnd)))
+        throw new Error("이미 추가한 구간이 있습니다. 해당 구간을 제외한 뒤 다시 저장해 주세요.");
+      const saved = await storage.addTracks(tracks);
+      replaceTracks([...tracksRef.current, ...saved]);
+      notify(`${saved.length}개 구간을 별도 곡으로 저장했어요.`);
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "구간을 저장하지 못했습니다.");
+      return false;
+    }
+  }
   function updateDuration(id: string, duration: number) {
     const track = tracksRef.current.find((item) => item.id === id);
     if (track && Math.abs(track.duration - duration) > 0.5)
@@ -147,6 +166,7 @@ export function useLibrary(notify: (message: string) => void) {
     updateTags,
     deleteTrack,
     updateDuration,
+    addYouTubeSegments,
     historySaving,
     applyListeningHistory,
     manageListeningHistory,

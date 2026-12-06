@@ -197,7 +197,7 @@ export function usePlayback({
       audio.load();
       if (previousUrl.current?.startsWith("blob:")) URL.revokeObjectURL(previousUrl.current);
       previousUrl.current = undefined;
-      const media = new YouTubeMedia(id);
+      const media = new YouTubeMedia(id, track.youtubeStart, track.youtubeEnd);
       media.volume = volume;
       media.muted = muted;
       media.playbackRate = playbackRate;

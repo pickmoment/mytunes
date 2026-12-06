@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Check,
   ExternalLink,
@@ -20,7 +20,9 @@ import { Cover, Dialog } from "./ui";
 import TagInput from "./TagInput";
 import TrackAnnotations from "./TrackAnnotations";
 
+const YouTubeSegmentsEditor = lazy(() => import("./YouTubeSegmentsEditor"));
 interface TrackDetailsDialogProps {
+  onCreateSegments?: (track: Track, segments: import("./youtube-segments").YouTubeSegment[]) => Promise<boolean>;
   track: Track;
   tagSuggestions: string[];
   lyricsLoading: boolean;
@@ -47,6 +49,7 @@ export default function TrackDetailsDialog({
   onResetPlayCount,
   onAddToPlaylist,
   onRemove,
+  onCreateSegments,
 }: TrackDetailsDialogProps) {
   const [draft, setDraft] = useState(track);
   const [resetting, setResetting] = useState(false);
@@ -166,6 +169,10 @@ export default function TrackDetailsDialog({
             <p>제목·채널명·썸네일을 다시 가져와요. 저장하기를 누르면 적용됩니다.</p>
           </div>
         )}
+        {draft.source === "youtube" && draft.youtubeStart === undefined && onCreateSegments && (
+          <Suspense fallback={null}><YouTubeSegmentsEditor track={track} onCreate={onCreateSegments} /></Suspense>
+        )}
+        {draft.source === "youtube" && draft.youtubeStart !== undefined && <p className="edit-hint">원본 영상 구간 {formatTime(draft.youtubeStart)} → {formatTime(draft.youtubeEnd ?? 0)}</p>}
         <div className="form-grid">
           <label className="form-label">
             곡 제목

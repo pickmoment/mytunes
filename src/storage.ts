@@ -85,22 +85,26 @@ function database(): Promise<IDBDatabase> {
 function transactionError(tx: IDBTransaction) {
   return tx.error ?? new Error("저장 작업을 완료하지 못했습니다.");
 }
-async function addTrack(track: Track): Promise<Track> {
+async function addTracks(tracks: Track[]): Promise<Track[]> {
   const db = await database();
-  const { metadata, history, blob } = splitTrack(track);
+  const records = tracks.map(splitTrack);
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(
-      ["tracks", "audioBlobs", "listeningHistory"],
-      "readwrite",
-    );
-    tx.objectStore("tracks").add(metadata);
-    tx.objectStore("listeningHistory").add(history);
-    if (blob) tx.objectStore("audioBlobs").add({ id: track.id, blob });
+    const tx = db.transaction(["tracks", "audioBlobs", "listeningHistory"], "readwrite");
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(transactionError(tx));
     tx.onabort = () => reject(transactionError(tx));
+    try {
+      for (const { metadata, history, blob } of records) {
+        tx.objectStore("tracks").add(metadata);
+        tx.objectStore("listeningHistory").add(history);
+        if (blob) tx.objectStore("audioBlobs").add({ id: metadata.id, blob });
+      }
+    } catch (error) { tx.abort(); reject(error); }
   });
-  return { ...metadata, ...history };
+  return records.map(({ metadata, history }) => ({ ...metadata, ...history }));
+}
+async function addTrack(track: Track): Promise<Track> {
+  return (await addTracks([track]))[0];
 }
 async function deleteTrack(id: string): Promise<void> {
   const db = await database();
@@ -310,6 +314,7 @@ export const storage = {
   blob: loadBlob,
   playlists: loadPlaylists,
   addTrack,
+  addTracks,
   patchTrack: (id: string, patch: TrackPatch) =>
     updateTrack(id, (previous) => ({ ...previous, ...patch })),
   toggleFavorite: (id: string) =>

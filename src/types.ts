@@ -14,6 +14,8 @@ export interface Track {
   duration: number;
   source: "local" | "url" | "demo" | "youtube";
   url?: string;
+  youtubeStart?: number;
+  youtubeEnd?: number;
   blob?: Blob;
   artwork?: string;
   format: string;

@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { createYouTubeTrack } from "./youtube";
+import { createYouTubeSegments, parseVideoTime } from "./youtube-segments";
+describe("YouTube segment definitions", () => {
+  it.each([["90.5", 90.5], ["1:30", 90], ["01:02:03.5", 3723.5], ["0:00", 0]])("reads timestamp %s", (value, expected) => expect(parseVideoTime(String(value))).toBe(expected));
+  it.each(["", "-1", "1:60", "1:2:60", "NaN", "1:2:3:4", "1e3"])('rejects timestamp %s', (value) => expect(parseVideoTime(value)).toBeUndefined());
+  const source = { ...createYouTubeTrack("M7lc1UVf-VE", "Full mix"), duration: 600, favorite: true, playCount: 7, tags: ["Mix"], artwork: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" };
+  it("creates independent tracks with retained metadata and segment durations", () => {
+    const tracks = createYouTubeSegments(source, [{ title: "One", start: 10, end: 90 }, { title: "Two", start: 90, end: 240 }]);
+    expect(tracks.map(track => [track.title, track.youtubeStart, track.youtubeEnd, track.duration])).toEqual([["One", 10, 90, 80], ["Two", 90, 240, 150]]);
+    expect(tracks[0]).toMatchObject({ artist: source.artist, artwork: source.artwork, tags: ["Mix"], favorite: false, initialInfo: { title: "One" } });
+    expect(tracks[0].playCount).toBeUndefined();
+    expect(new Set(tracks.map(track => track.id)).size).toBe(2);
+    expect(source.duration).toBe(600);
+  });
+  it.each([
+    [{ title: "", start: 0, end: 5 }],
+    [{ title: "One", start: -1, end: 5 }],
+    [{ title: "One", start: 0, end: 601 }],
+    [{ title: "One", start: 5, end: 5.1 }],
+    [{ title: "One", start: NaN, end: 5 }],
+    [{ title: "One", start: 0, end: 10 }, { title: "Two", start: 9, end: 12 }],
+  ])("rejects invalid or overlapping ranges", (...segments) => expect(() => createYouTubeSegments(source, segments)).toThrow());
+});

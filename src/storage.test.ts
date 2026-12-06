@@ -294,3 +294,12 @@ it("identifies a missing playlist with a stable code", async () => {
     code: "playlist-not-found",
   });
 });
+
+it("saves segment batches atomically and rolls all new tracks back on a duplicate id", async () => {
+  await storage.addTrack(song("existing"));
+  await expect(storage.addTracks([{ ...song("segment"), source: "youtube", youtubeStart: 10, youtubeEnd: 20, blob: undefined }, song("existing")])).rejects.toThrow();
+  expect((await storage.tracks()).map(track => track.id)).toEqual(["existing"]);
+  await storage.addTracks([{ ...song("part-one"), source: "youtube", youtubeStart: 10, youtubeEnd: 20, blob: undefined }, { ...song("part-two"), source: "youtube", youtubeStart: 20, youtubeEnd: 30, blob: undefined }]);
+  expect((await storage.tracks()).map(track => track.id).sort()).toEqual(["existing", "part-one", "part-two"]);
+  expect(await storage.blob("part-one")).toBeUndefined();
+});

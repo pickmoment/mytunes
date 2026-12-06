@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { Download, Search, SlidersHorizontal } from "lucide-react";
 import SortMenu from "./SortMenu";
 import { tagKey } from "./tags";
 import type { LibraryView } from "./useLibraryView";
@@ -7,11 +7,11 @@ import type { LibraryView } from "./useLibraryView";
 type LibraryToolbarProps = Pick<LibraryView,
   "filters" | "updateFilter" | "resetFilters" | "sort" | "setSort" |
   "showFilters" | "setShowFilters" | "activeFilters" | "baseTracks" | "availableTags"
-> & { searchRef: RefObject<HTMLInputElement | null> };
+> & { searchRef: RefObject<HTMLInputElement | null>; onExportLinks: () => void };
 
 export default function LibraryToolbar({
   filters, updateFilter, resetFilters, sort, setSort, showFilters, setShowFilters,
-  activeFilters, baseTracks, availableTags, searchRef,
+  activeFilters, baseTracks, availableTags, searchRef, onExportLinks,
 }: LibraryToolbarProps) {
   return (
     <>
@@ -28,6 +28,7 @@ export default function LibraryToolbar({
           />
           <kbd>⌘ K</kbd>
         </div>
+        <button className="secondary" aria-label="링크 음악 내보내기" title="링크 음악 내보내기" onClick={onExportLinks}><Download size={16} />내보내기</button>
         <button
           className={`secondary filter-button ${showFilters || activeFilters ? "is-active" : ""}`}
           onClick={() => setShowFilters((v) => !v)}

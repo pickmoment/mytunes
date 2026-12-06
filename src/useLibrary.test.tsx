@@ -8,7 +8,7 @@ import type { Track } from "./types";
 
 vi.mock("./storage", () => ({
   storage: {
-    deleteTrack: vi.fn(), updateTags: vi.fn(), resetPlayCounts: vi.fn(),
+    addTracks: vi.fn(), deleteTrack: vi.fn(), updateTags: vi.fn(), resetPlayCounts: vi.fn(),
   }
 }));
 const song: Track = {
@@ -76,4 +76,23 @@ it("applies a tag batch without overwriting newer metadata or restoring deleted 
   });
   expect(library.tracks).toEqual([{ ...song, title: "Edited", playCount: 8, tags: ["Drive"] }]);
   expect(storage.updateTags).toHaveBeenCalledOnce();
+});
+
+it("adds all video segments while keeping the original and rejects duplicate ranges", async () => {
+  const video: Track = { ...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60 };
+  await act(async () => library.replaceTracks([video]));
+  vi.mocked(storage.addTracks).mockImplementation(async (tracks) => tracks);
+  await act(async () => { expect(await library.addYouTubeSegments(video, [{ title: "Part 1", start: 0, end: 10 }, { title: "Part 2", start: 10, end: 20 }])).toBe(true); });
+  expect(library.tracks).toHaveLength(3);
+  expect(library.tracks[0]).toBe(video);
+  await act(async () => { expect(await library.addYouTubeSegments(video, [{ title: "Duplicate", start: 10, end: 20 }])).toBe(false); });
+  expect(storage.addTracks).toHaveBeenCalledOnce();
+  expect(library.tracks).toHaveLength(3);
+});
+it("keeps the library unchanged when saving video segments fails", async () => {
+  const video: Track = { ...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60 };
+  await act(async () => library.replaceTracks([video]));
+  vi.mocked(storage.addTracks).mockRejectedValueOnce(new Error("Quota exceeded"));
+  await act(async () => { expect(await library.addYouTubeSegments(video, [{ title: "Part 1", start: 0, end: 10 }])).toBe(false); });
+  expect(library.tracks).toEqual([video]);
 });

@@ -5,11 +5,12 @@ import { analyzeGroove } from "./groove";
 import type { Groove } from "./groove";
 import { drawFountain } from "./fountain";
 import { drawFireworks } from "./fireworks";
+import { drawRain } from "./rain";
 import { isLightTheme, parseTheme } from "./theme";
 
-const modes = ["fireworks", "fountain", "off"] as const;
+const modes = ["fireworks", "fountain", "rain", "off"] as const;
 type Mode = (typeof modes)[number];
-const modeNames = { fireworks: "불꽃", fountain: "분수", off: "꺼짐" };
+const modeNames = { fireworks: "불꽃", fountain: "분수", rain: "빗방울", off: "꺼짐" };
 const MODE_KEY = "mytunes-visualization-mode";
 
 type Waveform = Groove & { stereo?: [Groove, Groove] };
@@ -163,7 +164,7 @@ export default function PlayerWaveform({
       const scale = muted || !volume ? 0 : Math.sqrt(volume);
       const left = waveform?.stereo?.[0] ?? waveform;
       const right = waveform?.stereo?.[1] ?? waveform;
-      const render = mode === "fountain" ? drawFountain : drawFireworks;
+      const render = mode === "rain" ? drawRain : mode === "fountain" ? drawFountain : drawFireworks;
       render({ context, left, right, time: now, width, height, color, scale, light });
       if (playing) frame = requestAnimationFrame(draw);
     };

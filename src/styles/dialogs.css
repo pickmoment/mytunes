@@ -405,3 +405,5 @@
 .storage-usage > span:last-child:not(.status-dot) {
   color: #93a288;
 }
+
+.link-import-button { margin-top: 10px; }

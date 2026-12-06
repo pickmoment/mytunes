@@ -39,22 +39,36 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   private level = 0.7;
   private silent = false;
   private rate = 1;
+  private endEmitted = false;
+  private invalidRange = false;
+  private seeking?: { time: number; at: number };
+  readonly start: number;
+  readonly stop?: number;
   errorMessage = "";
 
-  constructor(trackId: string) {
+  constructor(trackId: string, start = 0, stop?: number) {
     super();
+    if (!Number.isFinite(start) || start < 0 || (stop !== undefined && (!Number.isFinite(stop) || stop <= start)))
+      throw new Error("YouTube 구간 시간이 올바르지 않습니다.");
     this.dataset = { trackId };
+    this.start = start;
+    this.stop = stop;
+    if (stop !== undefined) this.length = stop - start;
   }
-  get currentTime() { return this.player?.getCurrentTime() ?? this.time; }
+  // useSyncExternalStore needs the same snapshot until a media event publishes a change.
+  get currentTime() { return this.time; }
   set currentTime(value: number) {
-    this.time = value;
-    this.player?.seekTo(value, true);
+    this.time = Math.max(0, Math.min(value, this.length || Infinity));
+    this.endEmitted = false;
+    if (this.state === 0) this.state = 2;
+    this.seeking = { time: this.start + this.time, at: Date.now() };
+    this.player?.seekTo(this.seeking.time, true);
     this.emit("timeupdate");
   }
   get duration() { return this.length; }
   get readyState() { return this.player ? 4 : 0; }
-  get paused() { return this.state !== 1; }
-  get ended() { return this.state === 0; }
+  get paused() { return this.state !== 1 && this.state !== 3; }
+  get ended() { return this.state === 0 || this.endEmitted; }
   get volume() { return this.level; }
   set volume(value: number) {
     this.level = value;
@@ -79,6 +93,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     }
   }
   async play() {
+    if (this.ended) this.currentTime = 0;
     this.wantsPlay = true;
     this.player?.playVideo();
   }
@@ -91,7 +106,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     this.volume = this.level;
     this.muted = this.silent;
     this.playbackRate = this.rate;
-    if (this.time) player.seekTo(this.time, true);
+    if (this.start || this.time) this.currentTime = this.time;
     this.poll();
     if (this.wantsPlay) player.playVideo();
     else player.pauseVideo();
@@ -99,23 +114,53 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   detach() { this.player = undefined; }
   poll() {
     if (!this.player) return;
-    const duration = this.player.getDuration();
-    if (Number.isFinite(duration) && duration > 0 && duration !== this.length) {
-      this.length = duration;
-      this.emit("durationchange");
+    const fullDuration = this.player.getDuration();
+    if (Number.isFinite(fullDuration) && fullDuration > 0) {
+      if (this.start >= fullDuration) {
+        this.invalidRange = true;
+        if (!this.errorMessage) this.fail("구간 시작 시간이 영상 길이를 벗어납니다. 구간 시간을 다시 확인해 주세요.");
+        return;
+      }
+      const duration = Math.min(this.stop ?? fullDuration, fullDuration) - this.start;
+      if (duration !== this.length) {
+        this.length = duration;
+        this.emit("durationchange");
+      }
     }
-    this.time = this.player.getCurrentTime();
+    const absoluteTime = this.player.getCurrentTime();
+    if (this.seeking) {
+      if (Math.abs(absoluteTime - this.seeking.time) < 0.75 || Date.now() - this.seeking.at > 4000) this.seeking = undefined;
+      else return;
+    }
+    if (this.endEmitted) return;
+    if (this.start > 0 && this.state === 1 && absoluteTime < this.start - 0.1) {
+      this.currentTime = 0;
+      return;
+    }
+    this.time = Math.max(0, Math.min(absoluteTime - this.start, this.length || Infinity));
     this.emit("timeupdate");
+    if (this.stop !== undefined && absoluteTime >= this.start + this.length && this.length > 0 && this.state === 1) this.finish();
+  }
+  private finish() {
+    if (this.endEmitted) return;
+    this.endEmitted = true;
+    this.state = 0;
+    this.time = this.length;
+    this.player?.pauseVideo();
+    this.emit("timeupdate");
+    this.emit("ended");
   }
   changeState(state: number) {
-    const previous = this.state;
+    if (this.endEmitted && state !== 1) return;
+    if (this.endEmitted && state === 1) this.currentTime = 0;
     this.state = state;
     this.poll();
+    if (this.endEmitted || this.invalidRange) return;
     if (state === 1) {
       this.errorMessage = "";
       this.emit("play");
       this.emit("playing");
-    } else if (state === 0 && previous !== 0) this.emit("ended");
+    } else if (state === 0) this.finish();
     else if (state === 2 || state === -1 || state === 5) this.emit("pause");
   }
   changeRate() {

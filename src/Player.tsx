@@ -2,6 +2,8 @@ import {
   Activity,
   Heart,
   ListMusic,
+  PictureInPicture2,
+  PanelBottom,
   Pause,
   Play,
   Repeat,
@@ -12,6 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { Track } from "./types";
 import type { ThemeId } from "./theme";
 import type { Playback } from "./usePlayback";
@@ -22,7 +25,8 @@ import { formatTime } from "./library";
 import LyricsIcon from "./LyricsIcon";
 import PlaybackSpeed from "./PlaybackSpeed";
 import PlayerWaveform from "./PlayerWaveform";
-import YouTubePlayer from "./YouTubePlayer";
+import type { YouTubePlayerControls } from "./YouTubePlayer";
+const YouTubePlayer = lazy(() => import("./YouTubePlayer"));
 
 interface PlayerProps {
   playback: Playback;
@@ -73,18 +77,24 @@ export default function Player({
     setMuted,
     seekTo,
   } = playback;
+  const youtubeDockTarget = useRef<HTMLDivElement>(null);
+  const youtubeControls = useRef<YouTubePlayerControls | null>(null);
+  const [youtubeDocked, setYoutubeDocked] = useState(false);
   const position = useAudioPosition(getMediaElement);
   const coverColors = useCoverColors(current, theme);
   return (
     <>
       {youtube && current?.source === "youtube" && (
-        <YouTubePlayer
+        <Suspense fallback={null}><YouTubePlayer
           key={current.id}
           media={youtube.media}
           videoId={youtube.videoId}
           title={current.title}
+          dockTarget={youtubeDockTarget}
+          controlsRef={youtubeControls}
+          onDockChange={setYoutubeDocked}
           onStop={() => playback.removeFromQueue(current.id)}
-        />
+        /></Suspense>
       )}
       <footer
         className="player"
@@ -274,9 +284,12 @@ export default function Player({
             />
           </div>
           <span className="player-divider" />
-          <IconButton
+          {current?.source === "youtube" ? <IconButton
+            label={youtubeDocked ? "영상을 밖으로 꺼내기" : "영상을 파형 영역에 배치"}
+            aria-pressed={youtubeDocked}
+            onClick={() => youtubeControls.current?.toggleDock()}
+          >{youtubeDocked ? <PictureInPicture2 size={19} /> : <PanelBottom size={19} />}</IconButton> : <IconButton
             label="가사 보기"
-            disabled={current?.source === "youtube"}
             className={`lyrics-toggle ${lyricsOpen ? "enabled" : ""}`}
             aria-pressed={lyricsOpen}
             onClick={() => {
@@ -285,7 +298,7 @@ export default function Player({
             }}
           >
             <LyricsIcon size={21} />
-          </IconButton>
+          </IconButton>}
           <IconButton
             label="재생 대기열"
             className={queueOpen ? "enabled" : ""}
@@ -299,7 +312,7 @@ export default function Player({
           </IconButton>
         </div>
         {current?.source === "youtube" ? (
-          <div className="player-design-zone youtube-unavailable">YouTube 영상<br />파형·자동 BPM 분석 미지원</div>
+          <div ref={youtubeDockTarget} className="player-design-zone youtube-unavailable">YouTube 영상<br />파형·자동 BPM 분석 미지원</div>
         ) : <PlayerWaveform
           track={current}
           playing={playing}

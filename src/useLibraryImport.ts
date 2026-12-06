@@ -7,6 +7,7 @@ import { clearInvalidBpm, needsBpmRepair } from "./bpm-policy";
 import { storage } from "./storage";
 import { AppError } from "./app-errors";
 import { createYouTubeTrack, isYouTubeHost, readYouTubeMetadata, youtubeVideoId } from "./youtube";
+import { linkIdentity, isLinkTrack } from "./link-tracks";
 import type { Library } from "./useLibrary";
 
 interface LibraryImportOptions {
@@ -128,7 +129,7 @@ export function useLibraryImport({
       return;
     }
     if (tracksRef.current.some((t) => videoId
-      ? t.source === "youtube" && youtubeVideoId(t.url || "") === videoId
+      ? t.source === "youtube" && t.youtubeStart === undefined && youtubeVideoId(t.url || "") === videoId
       : t.url === url.href)) {
       setUrlError("이미 라이브러리에 추가한 링크입니다.");
       return;
@@ -205,6 +206,42 @@ export function useLibraryImport({
             : "링크를 저장했어요. 서버 정책에 따라 재생이 제한될 수 있어요.",
         );
       }
+    } finally {
+      setBusy("");
+      busyRef.current = false;
+    }
+  }
+  async function saveImportedLinks(imported: Track[]) {
+    const seen = new Set(tracksRef.current.filter(isLinkTrack).map(linkIdentity));
+    const candidates = imported.filter((track) => {
+      const key = linkIdentity(track);
+      if (seen.has(key)) return false;
+      seen.add(key); return true;
+    });
+    const saved = candidates.length ? await storage.addTracks(candidates) : [];
+    replaceTracks([...tracksRef.current, ...saved]);
+    notify(`${saved.length}개 링크를 가져왔어요.${imported.length > saved.length ? ` 중복 ${imported.length - saved.length}개는 건너뛰었어요.` : ""}`);
+  }
+  async function importSharedLinks(tracks: Track[]) {
+    if (busyRef.current || !ready) return false;
+    busyRef.current = true; setBusy("공유받은 음악을 추가하고 있어요");
+    try { await saveImportedLinks(tracks); return true; }
+    catch { notify("공유 음악을 저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요."); return false; }
+    finally { setBusy(""); busyRef.current = false; }
+  }
+  async function importLinkFile(file: File) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy("링크 목록을 가져오고 있어요");
+    setUrlError("");
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error("20MB 이하의 링크 목록 파일을 선택해 주세요.");
+      const { importLinkTracks } = await import("./link-transfer");
+      const imported = importLinkTracks(await file.text());
+      await saveImportedLinks(imported);
+      closeModal();
+    } catch (error) {
+      setUrlError(error instanceof Error ? error.message : "링크 목록을 가져오지 못했어요.");
     } finally {
       setBusy("");
       busyRef.current = false;
@@ -295,5 +332,7 @@ export function useLibraryImport({
     setUrlError,
     importFiles,
     importUrl,
+    importLinkFile,
+    importSharedLinks,
   };
 }

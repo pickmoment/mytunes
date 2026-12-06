@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FolderOpen, Info, Link2, LoaderCircle, Plus, Sparkles, Upload } from "lucide-react";
 import { Dialog } from "./ui";
 import type { useLibraryImport } from "./useLibraryImport";
@@ -18,6 +18,7 @@ export default function AddMusicDialog({
   onChooseFile,
   closeModal,
 }: AddMusicDialogProps) {
+  const linkFile = useRef<HTMLInputElement>(null);
   const [addTab, setAddTab] = useState<"file" | "url">("file");
   const { busy, importUrl, urlInput, setUrlInput, urlTitle, setUrlTitle, urlError, setUrlError } = importer;
   useEffect(() => { if (open) setAddTab(initialTab); }, [open, initialTab]);
@@ -117,6 +118,12 @@ export default function AddMusicDialog({
             )}
             음악 링크 추가
           </button>
+          <input ref={linkFile} type="file" accept=".json,application/json" aria-label="링크 목록 파일" hidden onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void importer.importLinkFile(file);
+          }} />
+          <button type="button" className="secondary full-width link-import-button" disabled={!!busy} onClick={() => linkFile.current?.click()}><Upload size={16} />링크 목록(JSON) 가져오기</button>
         </form>
       )}
       <div className="dialog-privacy">
