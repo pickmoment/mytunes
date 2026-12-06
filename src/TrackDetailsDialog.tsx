@@ -1,0 +1,308 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ExternalLink,
+  Info,
+  ListPlus,
+  LoaderCircle,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import type { InitialTrackInfo, Track } from "./types";
+import type { TrackPatch } from "./track-updates";
+import { readInitialTrackInfo } from "./audio";
+import { restoreTrackInfo } from "./track-info";
+import { formatTime, getPlayCount } from "./library";
+import { normalizeTags } from "./tags";
+import { Cover, Dialog } from "./ui";
+import TagInput from "./TagInput";
+import TrackAnnotations from "./TrackAnnotations";
+
+interface TrackDetailsDialogProps {
+  track: Track;
+  tagSuggestions: string[];
+  lyricsLoading: boolean;
+  historySaving: boolean;
+  close: () => void;
+  notify: (message: string) => void;
+  onSave: (id: string, patch: TrackPatch) => Promise<boolean>;
+  onCheckLyrics: (track: Track) => Promise<void>;
+  onResetPlayCount: (id: string) => Promise<void>;
+  onAddToPlaylist: (id: string) => void;
+  onRemove: (track: Track) => Promise<void>;
+}
+
+// Mount one dialog per edit session. Resetting the draft never writes to storage.
+export default function TrackDetailsDialog({
+  track,
+  tagSuggestions,
+  lyricsLoading,
+  historySaving,
+  close,
+  notify,
+  onSave,
+  onCheckLyrics,
+  onResetPlayCount,
+  onAddToPlaylist,
+  onRemove,
+}: TrackDetailsDialogProps) {
+  const [draft, setDraft] = useState(track);
+  const [resetting, setResetting] = useState(false);
+  const [resetInfo, setResetInfo] = useState<InitialTrackInfo | null>(null);
+  const [editRevision, setEditRevision] = useState(0);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  return (
+    <Dialog title="음악의 디테일" eyebrow="TRACK DETAILS" close={close}>
+      <form
+        key={editRevision}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          const bpmString = String(data.get("bpm")).trim();
+          const yearString = String(data.get("year")).trim();
+          const bpm = bpmString ? Number(bpmString) : undefined;
+          const baseline = resetInfo;
+          const bpmChanged = bpm !== draft.bpm;
+          const updated: TrackPatch = {
+            ...(baseline
+              ? {
+                  ...baseline,
+                  initialInfo: baseline,
+                  bpmRepairPending: false,
+                }
+              : {}),
+            title: String(data.get("title")).trim(),
+            artist:
+              String(data.get("artist")).trim() || "알 수 없는 아티스트",
+            album: String(data.get("album")).trim(),
+            genre: String(data.get("genre")).trim(),
+            tags: normalizeTags(String(data.get("tags") ?? "")),
+            year: yearString ? Number(yearString) : undefined,
+            ...(bpmChanged
+              ? {
+                  bpm,
+                  bpmSource: bpm ? ("manual" as const) : undefined,
+                  bpmRepairPending: false,
+                }
+              : {}),
+          };
+          if ((await onSave(draft.id, updated)) && active.current) {
+            close();
+            notify("음악 정보를 저장했어요.");
+          }
+        }}
+      >
+        <div className="edit-track-summary">
+          <Cover track={draft} />
+          <div>
+            <strong>{draft.title}</strong>
+            <span>
+              {draft.source === "url"
+                ? "음악 링크"
+                : draft.source === "demo"
+                  ? "데모 음악"
+                  : "로컬 파일"}{" "}
+              · {draft.format} · {formatTime(draft.duration)} ·{" "}
+              {getPlayCount(track)}회 재생
+            </span>
+            {draft.size > 0 && (
+              <small>{(draft.size / 1024 / 1024).toFixed(1)} MB</small>
+            )}
+          </div>
+        </div>
+        <div className="lyrics-detail-status">
+          <TrackAnnotations
+            track={track}
+            loading={lyricsLoading}
+            onCheck={() => void onCheckLyrics(track)}
+          />
+        </div>
+        <div className="form-grid">
+          <label className="form-label">
+            곡 제목
+            <input
+              name="title"
+              defaultValue={draft.title}
+              required
+              maxLength={300}
+            />
+          </label>
+          <label className="form-label">
+            아티스트
+            <input
+              name="artist"
+              defaultValue={draft.artist}
+              maxLength={300}
+            />
+          </label>
+          <label className="form-label">
+            앨범
+            <input
+              name="album"
+              defaultValue={draft.album}
+              maxLength={300}
+            />
+          </label>
+          <label className="form-label">
+            장르
+            <input
+              name="genre"
+              defaultValue={draft.genre}
+              maxLength={100}
+            />
+          </label>
+          <div className="form-label tag-field">
+            <label htmlFor="edit-track-tags">
+              내 태그<span>쉼표로 구분</span>
+            </label>
+            <TagInput
+              id="edit-track-tags"
+              options={tagSuggestions}
+              name="tags"
+              defaultValue={(draft.tags ?? []).join(", ")}
+              placeholder="예: 드라이브, 잔잔한, 운동"
+              maxLength={1000}
+            />
+          </div>
+          <label className="form-label">
+            BPM{" "}
+            <span>
+              {draft.bpmSource === "analysis"
+                ? "자동 추정"
+                : draft.bpmSource === "tag"
+                  ? "파일 태그"
+                  : "직접 입력"}
+            </span>
+            <input
+              type="number"
+              name="bpm"
+              defaultValue={draft.bpm || ""}
+              min="1"
+              max="999"
+              step="1"
+              placeholder="미확인"
+            />
+          </label>
+          <label className="form-label">
+            발매 연도
+            <input
+              type="number"
+              name="year"
+              defaultValue={draft.year || ""}
+              min="1000"
+              max="2999"
+              step="1"
+              placeholder="미확인"
+            />
+          </label>
+        </div>
+        {draft.note && (
+          <div className="info-callout compact">
+            <Info size={16} />
+            <p>{draft.note}</p>
+          </div>
+        )}
+        {draft.url && (
+          <a
+            className="source-link"
+            href={draft.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <ExternalLink size={14} />
+            음악 원본 링크 열기
+          </a>
+        )}
+        <p className="edit-hint">
+          변경한 정보는 이 라이브러리에 저장됩니다.
+        </p>
+        <div className="metadata-reset">
+          <button
+            type="button"
+            className="secondary"
+            disabled={resetting}
+            onClick={async () => {
+              if (resetting) return;
+              setResetting(true);
+              try {
+                const info = await readInitialTrackInfo(track);
+                if (!active.current) return;
+                setDraft((previous) => restoreTrackInfo(previous, info));
+                setResetInfo(info);
+                setEditRevision((version) => version + 1);
+                notify(
+                  "처음 분석 정보로 되돌렸어요. 저장하기를 누르면 적용됩니다.",
+                );
+              } catch (error) {
+                if (!active.current) return;
+                notify(
+                  error instanceof Error
+                    ? error.message
+                    : "원본 정보를 복원하지 못했습니다.",
+                );
+              } finally {
+                if (active.current) setResetting(false);
+              }
+            }}
+          >
+            {resetting ? (
+              <LoaderCircle size={14} className="spin" />
+            ) : (
+              <RefreshCw size={14} />
+            )}
+            초기화
+          </button>
+          <p>
+            제목·아티스트·앨범·장르·연도·BPM을 처음 분석한 값으로 되돌려요.
+            내 태그·좋아요·재생횟수·플레이리스트는 유지해요.
+          </p>
+        </div>
+        <div className="play-count-reset">
+          <button
+            type="button"
+            className="secondary"
+            disabled={historySaving}
+            onClick={() =>
+              void onResetPlayCount(draft.id)
+            }
+          >
+            <RefreshCw size={14} />
+            재생횟수 초기화
+          </button>
+          <span>재생횟수만 0으로 바꾸며, 최근 재생 기록은 유지해요.</span>
+        </div>
+        <button
+          type="button"
+          className="secondary edit-add-playlist"
+          onClick={() => onAddToPlaylist(draft.id)}
+        >
+          <ListPlus size={16} />
+          플레이리스트에 추가
+        </button>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="danger-button"
+            onClick={() => void onRemove(track)}
+          >
+            <Trash2 size={16} />
+            라이브러리에서 삭제
+          </button>
+          <button
+            className="primary"
+            disabled={resetting}
+          >
+            <Check size={16} />
+            저장하기
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

@@ -228,10 +228,6 @@
 .player-right > .lyrics-toggle:after {
   display: none;
 }
-.player-design-zone:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -4px;
-}
 .player-design-zone > canvas {
   pointer-events: none;
 }

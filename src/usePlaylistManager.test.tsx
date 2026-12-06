@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { usePlaylistManager } from "./usePlaylistManager";
+import { storage } from "./storage";
+import type { Playlist, Track } from "./types";
+
+vi.mock("./storage", () => ({
+  storage: {
+    savePlaylistOrder: vi.fn(), addToPlaylist: vi.fn(), savePlaylist: vi.fn(),
+  }
+}));
+const initial: Playlist[] = [
+  { id: "a", name: "A", order: 0, trackIds: [] },
+  { id: "b", name: "B", order: 1, trackIds: [] },
+];
+let root: Root;
+let container: HTMLDivElement;
+let manager: ReturnType<typeof usePlaylistManager>;
+let lists: Playlist[];
+const notify = vi.fn();
+const closeModal = vi.fn();
+const noop = () => { };
+const tracksById = new Map<string, Track>([["song", { id: "song" } as Track]]);
+function Harness() {
+  const [playlists, setPlaylists] = useState(initial);
+  const [, setSelectedTrackIds] = useState<string[]>([]);
+  lists = playlists;
+  manager = usePlaylistManager({
+    playlists, setPlaylists, tracksById,
+    setSelectedTrackIds, changeView: noop, closeModal, onOpenComposer: noop,
+    onOpenRename: noop, onDeleted: noop, notify,
+  });
+  return null;
+}
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  root = createRoot(container);
+  await act(async () => root.render(<Harness />));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+it("rolls back a failed reorder and blocks overlapping writes until it finishes", async () => {
+  let reject!: (error: Error) => void;
+  vi.mocked(storage.savePlaylistOrder).mockReturnValue(new Promise((_, fail) => { reject = fail; }));
+  let pending!: Promise<void>;
+  await act(async () => { pending = manager.persistPlaylistMove("a", "b", true); });
+  expect(lists.map((list) => list.id)).toEqual(["b", "a"]);
+  expect(manager.playlistWriteBusy.current).toBe(true);
+  await act(async () => { await manager.persistPlaylistMove("b", "a", true); });
+  expect(storage.savePlaylistOrder).toHaveBeenCalledOnce();
+  await act(async () => { reject(new Error("disk full")); await pending; });
+  expect(lists).toEqual(initial);
+  expect(manager.playlistWriteBusy.current).toBe(false);
+});
+it("keeps completed destinations after a partial failure and retries safely", async () => {
+  await act(async () => manager.openPlaylistComposer(["song", "song", "deleted"]));
+  await act(async () => manager.setPlaylistDestinations(["a", "b"]));
+  vi.mocked(storage.addToPlaylist)
+    .mockResolvedValueOnce({ playlist: { ...initial[0], trackIds: ["song"] }, changedCount: 1 })
+    .mockRejectedValueOnce(new Error("disk full"));
+  await act(async () => manager.addToPlaylists());
+  expect(lists[0].trackIds).toEqual(["song"]);
+  expect(lists[1].trackIds).toEqual([]);
+  expect(closeModal).not.toHaveBeenCalled();
+  expect(manager.playlistSaving).toBe(false);
+  expect(storage.addToPlaylist).toHaveBeenNthCalledWith(1, "a", ["song"]);
+  vi.mocked(storage.addToPlaylist)
+    .mockResolvedValueOnce({ playlist: lists[0], changedCount: 0 })
+    .mockResolvedValueOnce({ playlist: { ...initial[1], trackIds: ["song"] }, changedCount: 1 });
+  await act(async () => manager.addToPlaylists());
+  expect(lists.map((list) => list.trackIds)).toEqual([["song"], ["song"]]);
+  expect(closeModal).toHaveBeenCalledOnce();
+});

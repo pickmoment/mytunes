@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { observeAudioPlayback } from "./observeAudioPlayback";
 import { useAudioPosition } from "./useAudioPosition";
 import type { CSSProperties } from "react";
 import {
@@ -83,7 +84,6 @@ export default function LyricsPanel({
   useEffect(() => {
     const lines = timedLines;
     if (!audio || !lines?.length) return;
-    let frame = 0;
     const update = () => {
       const next = activeLyricIndex(lines, audio.currentTime);
       setHighlight((previous) =>
@@ -92,28 +92,7 @@ export default function LyricsPanel({
           : { lines, index: next },
       );
     };
-    const tick = () => {
-      update();
-      if (!audio.paused && !audio.ended) frame = requestAnimationFrame(tick);
-    };
-    const refresh = () => {
-      cancelAnimationFrame(frame);
-      tick();
-    };
-    const events = [
-      "playing",
-      "pause",
-      "ended",
-      "seeking",
-      "seeked",
-      "timeupdate",
-    ];
-    events.forEach((event) => audio.addEventListener(event, refresh));
-    refresh();
-    return () => {
-      cancelAnimationFrame(frame);
-      events.forEach((event) => audio.removeEventListener(event, refresh));
-    };
+    return observeAudioPlayback(audio, update);
   }, [audio, timedLines, track?.id]);
   useEffect(() => {
     const container = scroll.current;
@@ -156,7 +135,6 @@ export default function LyricsPanel({
       !preferences.plainFollow
     )
       return;
-    let frame = 0;
     const update = () => {
       const duration = Number.isFinite(audio.duration)
         ? audio.duration
@@ -168,33 +146,14 @@ export default function LyricsPanel({
       container.scrollTop =
         ratio * Math.max(0, container.scrollHeight - container.clientHeight);
     };
-    const tick = () => {
-      update();
-      if (!audio.paused && !audio.ended) frame = requestAnimationFrame(tick);
-    };
-    const refresh = () => {
-      cancelAnimationFrame(frame);
-      tick();
-    };
-    const events = [
-      "playing",
-      "pause",
-      "ended",
-      "seeking",
-      "seeked",
-      "timeupdate",
-      "loadedmetadata",
-    ];
-    events.forEach((event) => audio.addEventListener(event, refresh));
     const observer = new ResizeObserver(update);
     observer.observe(container);
     if (container.firstElementChild)
       observer.observe(container.firstElementChild);
-    refresh();
+    const stopObserving = observeAudioPlayback(audio, update);
     return () => {
-      cancelAnimationFrame(frame);
+      stopObserving();
       observer.disconnect();
-      events.forEach((event) => audio.removeEventListener(event, refresh));
     };
   }, [
     audio,

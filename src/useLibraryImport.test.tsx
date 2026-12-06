@@ -1,0 +1,90 @@
+// @vitest-environment happy-dom
+import { act, useRef, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useLibrary } from "./useLibrary";
+import { useLibraryImport } from "./useLibraryImport";
+import { storage } from "./storage";
+import { analyzeAudio, readTrack } from "./audio";
+import type { Playlist, Track } from "./types";
+
+vi.mock("./storage", () => ({
+  storage: {
+    tracks: vi.fn(), playlists: vi.fn(), addTrack: vi.fn(), completeAnalysis: vi.fn(),
+  }
+}));
+vi.mock("./audio", () => ({
+  analyzeAudio: vi.fn(), readTrack: vi.fn(), fetchAudio: vi.fn(), resolveAudioBlob: vi.fn(),
+}));
+const song: Track = {
+  id: "one", title: "One", artist: "Artist", album: "", genre: "", duration: 12,
+  source: "local", format: "WAV", size: 10, favorite: false,
+  addedAt: 1, analysis: "pending",
+};
+let root: Root;
+let container: HTMLDivElement;
+let library: ReturnType<typeof useLibraryImport>;
+let tracks: Track[];
+const notify = vi.fn();
+const closeModal = vi.fn();
+function Harness() {
+  const owner = useLibrary(notify);
+  const [, setPlaylists] = useState<Playlist[]>([]);
+  tracks = owner.tracks;
+  const fileRef = useRef<HTMLInputElement>(null);
+  library = useLibraryImport({ library: owner, setPlaylists, notify, closeModal, fileRef });
+  return null;
+}
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(storage.tracks).mockResolvedValue([]);
+  vi.mocked(storage.playlists).mockResolvedValue([]);
+  vi.mocked(readTrack).mockResolvedValue(song);
+  vi.mocked(storage.addTrack).mockResolvedValue(song);
+  vi.mocked(analyzeAudio).mockResolvedValue({ duration: 12, bpm: 100 });
+  vi.mocked(storage.completeAnalysis).mockResolvedValue({ ...song, analysis: "done", bpm: 100 });
+  container = document.createElement("div");
+  root = createRoot(container);
+  await act(async () => root.render(<Harness />));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+it("serializes imports while analysis is pending and skips later duplicates", async () => {
+  let finish!: (value: { duration: number; bpm: number }) => void;
+  vi.mocked(analyzeAudio).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  const file = new File(["audio"], "song.wav", { type: "audio/wav" });
+  let pending!: Promise<void>;
+  await act(async () => { pending = library.importFiles([file]); });
+  expect(tracks).toHaveLength(1);
+  await act(async () => library.importFiles([file]));
+  expect(storage.addTrack).toHaveBeenCalledOnce();
+  await act(async () => { finish({ duration: 12, bpm: 100 }); await pending; });
+  expect(library.busy).toBe("");
+  expect(tracks[0].bpm).toBe(100);
+  await act(async () => library.importFiles([file]));
+  expect(storage.addTrack).toHaveBeenCalledOnce();
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("중복 1곡"));
+});
+it("allows retry after a failed save and does not analyze an unsaved track", async () => {
+  vi.mocked(storage.addTrack).mockRejectedValueOnce(new Error("quota"));
+  const file = new File(["audio"], "song.wav", { type: "audio/wav" });
+  await act(async () => library.importFiles([file]));
+  expect(tracks).toEqual([]);
+  expect(analyzeAudio).not.toHaveBeenCalled();
+  expect(library.busy).toBe("");
+  await act(async () => library.importFiles([file]));
+  expect(tracks).toHaveLength(1);
+  expect(analyzeAudio).toHaveBeenCalledOnce();
+});
+it("restores an interrupted analysis without restarting on a normal rerender", async () => {
+  vi.mocked(storage.tracks).mockResolvedValue([song]);
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<Harness />); });
+  expect(library.ready).toBe(true);
+  expect(tracks[0].analysis).toBe("unavailable");
+  const reads = vi.mocked(storage.tracks).mock.calls.length;
+  await act(async () => library.setUrlInput("https://example.com/audio.mp3"));
+  expect(storage.tracks).toHaveBeenCalledTimes(reads);
+});

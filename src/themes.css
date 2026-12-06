@@ -207,10 +207,6 @@ button:hover:not(:disabled) {
   background: var(--surface-hover);
   border-color: var(--border-strong);
 }
-.search-box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
 .primary,
 .hero-button,
 .main-play,
@@ -615,10 +611,6 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
   background: var(--accent-soft);
-}
-.theme-option:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
 }
 .theme-preview {
   height: 77px;

@@ -1,0 +1,118 @@
+.queue-panel {
+  position: fixed;
+  right: 0;
+  top: 0;
+  bottom: var(--player-height);
+  width: 355px;
+  background: #1b2217f9;
+  backdrop-filter: blur(18px);
+  z-index: 40;
+  border-left: 1px solid #415532;
+  box-shadow: -15px 0 60px #0006;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 20px;
+}
+.queue-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.queue-heading .eyebrow {
+  font-size: 8px;
+  color: #91b273;
+}
+.queue-heading h2 {
+  font-size: 16px;
+  margin-top: 10px;
+  font-weight: 550;
+  letter-spacing: -0.5px;
+}
+.queue-description {
+  font-size: 10px;
+  color: #7d966a;
+  margin: 16px 0 20px;
+}
+.queue-list {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.queue-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px;
+  border-radius: 6px;
+  min-width: 0;
+  text-align: left;
+}
+.queue-track:hover {
+  background: #c1ee8309;
+}
+.queue-track.active {
+  background: #c1ee8312;
+}
+.queue-index {
+  font-size: 9px;
+  width: 15px;
+  color: #6c8956;
+}
+.queue-track > .cover {
+  width: 36px;
+  height: 36px;
+}
+.queue-track > span:nth-child(3) {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.queue-track strong {
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-track small {
+  font-size: 9px;
+  color: #7c9967;
+}
+.queue-track.active strong {
+  color: #c2eb98;
+}
+.queue-now {
+  font-size: 7px;
+  letter-spacing: 1px;
+  color: #c2eb98;
+}
+.queue-empty {
+  text-align: center;
+  color: #799863;
+  margin-top: 70px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+.queue-empty > p {
+  font-size: 11px;
+  line-height: 2;
+}
+@media (max-width: 640px) {
+  .queue-panel {
+    width: 100%;
+    max-width: 380px;
+    bottom: var(--player-height);
+    padding: 25px 20px;
+    z-index: 55;
+  }
+}
+.queue-description,
+.queue-track small,
+.queue-index {
+  color: #93a288;
+}

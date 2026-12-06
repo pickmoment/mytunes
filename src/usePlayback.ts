@@ -254,9 +254,8 @@ export function usePlayback({
     void startTrack(ids[0], ids);
   }
   function next(direction = 1, ended = false) {
-    const ids = queue.filter((id) =>
-      tracksRef.current.some((t) => t.id === id),
-    );
+    const availableIds = new Set(tracksRef.current.map((track) => track.id));
+    const ids = queue.filter((id) => availableIds.has(id));
     if (!ids.length) return;
     if (ended && repeat === 2) {
       if (audioRef.current) {

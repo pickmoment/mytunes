@@ -1,11 +1,10 @@
-import { useMemo } from "react";
 import { AudioLines, ListMusic, X } from "lucide-react";
 import { Cover, IconButton } from "./ui";
 import type { Track } from "./types";
 
 interface QueuePanelProps {
   queue: string[];
-  tracks: Track[];
+  tracksById: ReadonlyMap<string, Track>;
   currentId?: string;
   playing: boolean;
   onClose: () => void;
@@ -13,16 +12,12 @@ interface QueuePanelProps {
 }
 export default function QueuePanel({
   queue,
-  tracks,
+  tracksById,
   currentId,
   playing,
   onClose,
   onPlay,
 }: QueuePanelProps) {
-  const byId = useMemo(
-    () => new Map(tracks.map((track) => [track.id, track])),
-    [tracks],
-  );
   return (
     <aside className="queue-panel" aria-label="재생 대기열">
       <div className="queue-heading">
@@ -49,7 +44,7 @@ export default function QueuePanel({
       )}
       <div className="queue-list">
         {queue.map((id, index) => {
-          const track = byId.get(id);
+          const track = tracksById.get(id);
           return track ? (
             <button
               className={`queue-track ${currentId === id ? "active" : ""}`}
