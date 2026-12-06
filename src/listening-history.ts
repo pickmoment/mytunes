@@ -1,10 +1,10 @@
-import type { Track } from "./types";
+import type { ListeningHistory, Track } from "./types";
 import { getPlayCount } from "./library";
 export const RECENT_LIMIT = 50;
-const isRecent = (track: Track) =>
+const isRecent = (track: ListeningHistory) =>
   Number.isFinite(track.lastPlayedAt) &&
   (track.lastPlayedAt || 0) > (track.recentRemovedAt || 0);
-export function getRecentTracks(tracks: Track[]) {
+export function getRecentTracks<T extends ListeningHistory>(tracks: T[]): T[] {
   return tracks
     .filter(isRecent)
     .sort(
@@ -12,7 +12,7 @@ export function getRecentTracks(tracks: Track[]) {
     )
     .slice(0, RECENT_LIMIT);
 }
-export function enforceRecentLimit(tracks: Track[]) {
+export function enforceRecentLimit<T extends ListeningHistory>(tracks: T[]): T[] {
   const keep = new Set(getRecentTracks(tracks).map((track) => track.id));
   return tracks.map((track) =>
     isRecent(track) && !keep.has(track.id)

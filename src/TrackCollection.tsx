@@ -1,0 +1,335 @@
+import { useMemo } from "react";
+import {
+  AudioLines,
+  Ellipsis,
+  FileAudio,
+  Headphones,
+  Heart,
+  Link2,
+  ListPlus,
+  LoaderCircle,
+  Minus,
+  Play,
+} from "lucide-react";
+import { Cover, IconButton } from "./ui";
+import TrackAnnotations from "./TrackAnnotations";
+import { formatTime, getPlayCount } from "./library";
+import type { Track } from "./types";
+
+interface TrackCollectionProps {
+  layout: "list" | "grid";
+  results: Track[];
+  currentId?: string;
+  playing: boolean;
+  selectedTrackIds: string[];
+  allVisibleSelected: boolean;
+  lyricsLoadingId?: string;
+  lyricsRequests: Set<string>;
+  inPlaylist: boolean;
+  startTrack: (id: string, ids?: string[]) => Promise<void>;
+  toggleTrackSelection: (id: string) => void;
+  toggleVisibleSelection: () => void;
+  loadTrackLyrics: (track: Track) => Promise<void>;
+  toggleFavorite: (track: Track) => Promise<void>;
+  openPlaylistComposer: (ids: string[]) => void;
+  removeFromCurrentPlaylist: (ids: string[]) => Promise<void>;
+  setEditing: (track: Track) => void;
+}
+export default function TrackCollection({
+  layout,
+  results,
+  currentId,
+  playing,
+  selectedTrackIds,
+  allVisibleSelected,
+  lyricsLoadingId,
+  lyricsRequests,
+  inPlaylist,
+  startTrack,
+  toggleTrackSelection,
+  toggleVisibleSelection,
+  loadTrackLyrics,
+  toggleFavorite,
+  openPlaylistComposer,
+  removeFromCurrentPlaylist,
+  setEditing,
+}: TrackCollectionProps) {
+  const selectedIds = useMemo(
+    () => new Set(selectedTrackIds),
+    [selectedTrackIds],
+  );
+  const resultIds = useMemo(() => results.map((track) => track.id), [results]);
+  return layout === "list" ? (
+    <div className="track-table">
+      <table>
+        <thead>
+          <tr>
+            <th className="selection-cell">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                ref={(element) => {
+                  if (element)
+                    element.indeterminate =
+                      !allVisibleSelected &&
+                      results.some((t) => selectedIds.has(t.id));
+                }}
+                onChange={toggleVisibleSelection}
+                aria-label="현재 결과 전체 선택"
+              />
+            </th>
+
+            <th className="track-title-cell">곡 정보</th>
+            <th className="album-cell">앨범</th>
+            <th className="genre-cell">장르</th>
+            <th className="bpm-cell">BPM</th>
+            <th className="source-cell">소스</th>
+            <th className="play-count-cell" scope="col">
+              재생횟수
+            </th>
+            <th className="time-cell">
+              <span className="sr-only">재생 시간</span>
+              <Headphones size={14} />
+            </th>
+            <th>
+              <span className="sr-only">작업</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {results.map((t) => (
+            <tr
+              key={t.id}
+              className={`${currentId === t.id ? "current-row" : ""} ${selectedIds.has(t.id) ? "selected-track-row" : ""}`}
+              onDoubleClick={(event) => {
+                if ((event.target as HTMLElement).closest("button,input,a"))
+                  return;
+                void startTrack(t.id, resultIds);
+              }}
+            >
+              <td
+                className="selection-cell"
+                onDoubleClick={(event) => event.stopPropagation()}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(t.id)}
+                  onChange={() => toggleTrackSelection(t.id)}
+                  aria-label={`${t.title} 선택`}
+                />
+              </td>
+
+              <td>
+                <div className="track-info">
+                  <button
+                    className="cover-button"
+                    aria-label={`${t.title} 재생`}
+                    onClick={() => void startTrack(t.id, resultIds)}
+                  >
+                    <Cover track={t} />
+                    <span className="cover-play-overlay">
+                      {currentId === t.id && playing ? (
+                        <AudioLines size={18} />
+                      ) : (
+                        <Play size={16} fill="currentColor" />
+                      )}
+                    </span>
+                  </button>
+                  <div className="track-labels">
+                    <button
+                      className="track-name"
+                      title="눌러서 재생"
+                      onClick={() => void startTrack(t.id, resultIds)}
+                    >
+                      <strong>{t.title}</strong>
+                      <span>{t.artist}</span>
+                    </button>
+                    <TrackAnnotations
+                      showLyrics={false}
+                      track={t}
+                      loading={
+                        lyricsLoadingId === t.id || lyricsRequests.has(t.id)
+                      }
+                      onCheck={() => void loadTrackLyrics(t)}
+                    />
+                  </div>
+                </div>
+              </td>
+              <td className="album-cell">
+                <span className="cell-ellipsis">{t.album || "—"}</span>
+              </td>
+              <td className="genre-cell">
+                {t.genre ? (
+                  <span className="genre-tag">{t.genre}</span>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+              </td>
+              <td className="bpm-cell">
+                <span
+                  className={`bpm-value ${t.bpm ? "" : "muted"}`}
+                  title={
+                    t.bpmSource === "analysis"
+                      ? "오디오 분석으로 추정한 BPM"
+                      : t.bpmSource === "manual"
+                        ? "직접 입력한 BPM"
+                        : "파일 태그의 BPM"
+                  }
+                >
+                  {t.analysis === "pending" ? (
+                    <LoaderCircle size={14} className="spin" />
+                  ) : (
+                    <>
+                      {t.bpm || "—"}
+                      {t.bpmSource === "analysis" && <i>≈</i>}
+                    </>
+                  )}
+                </span>
+              </td>
+              <td className="source-cell">
+                <span className="source-badge">
+                  {t.source === "url" ? (
+                    <Link2 size={12} />
+                  ) : (
+                    <FileAudio size={12} />
+                  )}
+                  <span>
+                    {t.source === "url"
+                      ? "링크"
+                      : t.source === "demo"
+                        ? "데모"
+                        : t.format}
+                  </span>
+                </span>
+              </td>
+              <td className="play-count-cell">
+                <span
+                  className="cell-ellipsis"
+                  title={`${getPlayCount(t).toLocaleString("ko-KR")}회 재생`}
+                >
+                  {getPlayCount(t).toLocaleString("ko-KR")}
+                </span>
+              </td>
+              <td className="time-cell">
+                {t.duration ? formatTime(t.duration) : "—"}
+              </td>
+              <td className="row-actions">
+                <IconButton
+                  label={`${t.title} 플레이리스트에 추가`}
+                  onClick={() => openPlaylistComposer([t.id])}
+                >
+                  <ListPlus size={16} />
+                </IconButton>
+                {inPlaylist && (
+                  <IconButton
+                    label={`${t.title} 이 플레이리스트에서 빼기`}
+                    className="remove-playlist-track"
+                    onClick={() => void removeFromCurrentPlaylist([t.id])}
+                  >
+                    <Minus size={15} />
+                  </IconButton>
+                )}
+                <IconButton
+                  label={`${t.title} ${t.favorite ? "좋아요 취소" : "좋아요"}`}
+                  className={t.favorite ? "liked" : ""}
+                  onClick={() => void toggleFavorite(t)}
+                >
+                  <Heart
+                    size={16}
+                    fill={t.favorite ? "currentColor" : "none"}
+                  />
+                </IconButton>
+                <IconButton
+                  label={`${t.title} 정보 및 편집`}
+                  onClick={() => setEditing(t)}
+                >
+                  <Ellipsis size={18} />
+                </IconButton>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div className="track-grid">
+      {results.map((t) => (
+        <article
+          key={t.id}
+          className={
+            currentId === t.id ? "track-card current-card" : "track-card"
+          }
+        >
+          <div className="card-art">
+            <Cover track={t} />
+            <label className="card-selection">
+              <input
+                type="checkbox"
+                checked={selectedIds.has(t.id)}
+                onChange={() => toggleTrackSelection(t.id)}
+                aria-label={`${t.title} 선택`}
+              />
+            </label>
+            <button
+              className="card-play"
+              aria-label={`${t.title} 재생`}
+              onClick={() => void startTrack(t.id, resultIds)}
+            >
+              <Play size={21} fill="currentColor" />
+            </button>
+            <IconButton
+              label={`${t.title} ${t.favorite ? "좋아요 취소" : "좋아요"}`}
+              className={`card-heart ${t.favorite ? "liked" : ""}`}
+              onClick={() => void toggleFavorite(t)}
+            >
+              <Heart size={17} fill={t.favorite ? "currentColor" : "none"} />
+            </IconButton>
+          </div>
+          <button
+            className="card-name"
+            title="눌러서 재생"
+            onClick={() => void startTrack(t.id, resultIds)}
+          >
+            <strong>{t.title}</strong>
+            <span>{t.artist}</span>
+          </button>
+          <TrackAnnotations
+            showLyrics={false}
+            track={t}
+            loading={lyricsLoadingId === t.id || lyricsRequests.has(t.id)}
+            onCheck={() => void loadTrackLyrics(t)}
+          />
+          <div className="card-meta">
+            <span>
+              {t.bpm
+                ? `${t.bpmSource === "analysis" ? "≈ " : ""}${t.bpm} BPM`
+                : "BPM 미확인"}
+            </span>
+            <span>{t.genre || t.format}</span>
+            <IconButton
+              label={`${t.title} 플레이리스트에 추가`}
+              onClick={() => openPlaylistComposer([t.id])}
+            >
+              <ListPlus size={16} />
+            </IconButton>
+            {inPlaylist && (
+              <IconButton
+                label={`${t.title} 이 플레이리스트에서 빼기`}
+                className="remove-playlist-track"
+                onClick={() => void removeFromCurrentPlaylist([t.id])}
+              >
+                <Minus size={15} />
+              </IconButton>
+            )}
+            <IconButton
+              label={`${t.title} 정보 및 편집`}
+              onClick={() => setEditing(t)}
+            >
+              <Ellipsis size={17} />
+            </IconButton>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}

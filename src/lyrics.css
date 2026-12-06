@@ -15,7 +15,7 @@
   height: 39px;
   border-radius: 8px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
   flex-shrink: 0;
 }
 .lyrics-track > div {
@@ -54,7 +54,7 @@
   border-radius: 5px;
 }
 .lyrics-sync-toolbar > button[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
   background: var(--accent-soft);
 }
 .lyrics-scroll {
@@ -80,7 +80,7 @@
   align-items: center;
   gap: 17px;
   padding: 55px 8px 30px;
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
 }
 .lyrics-empty h3 {
   font-size: 13px;
@@ -133,7 +133,7 @@
   overflow-wrap: anywhere;
 }
 .lyrics-lines > [aria-current="true"] {
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
   border-left: 2px solid var(--accent);
   padding-left: 11px;
   background: var(--accent-soft);
@@ -191,7 +191,7 @@ button.lyrics-badge:hover:not(:disabled) { color:var(--accent); border-color:var
 }
 .lyrics-display-settings output {
   font-family: var(--font-numeric);
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
 }
 .lyrics-display-settings input[type="range"] {
   grid-column: 1 / -1;

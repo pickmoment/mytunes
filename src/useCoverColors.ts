@@ -125,6 +125,7 @@ export function useCoverColors(track: Track | undefined, theme: ThemeId) {
       "--text-secondary": light ? "#34454a" : "#e1e7e3",
       "--muted": light ? "#536266" : "#c2cccc",
       "--accent": hex(accent),
+      "--accent-text": hex(accent),
       "--accent-ink": ink,
       "--accent-hover": hex(
         mix(accent, light ? [0, 0, 0] : [255, 255, 255], 0.1),

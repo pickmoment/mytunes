@@ -1,0 +1,299 @@
+import {
+  Activity,
+  Heart,
+  ListMusic,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { Track } from "./types";
+import type { ThemeId } from "./theme";
+import type { Playback } from "./usePlayback";
+import { useAudioPosition } from "./useAudioPosition";
+import { useCoverColors } from "./useCoverColors";
+import { Cover, IconButton } from "./ui";
+import { formatTime } from "./library";
+import LyricsIcon from "./LyricsIcon";
+import PlaybackSpeed from "./PlaybackSpeed";
+import PlayerWaveform from "./PlayerWaveform";
+
+interface PlayerProps {
+  playback: Playback;
+  current?: Track;
+  theme: ThemeId;
+  hasResults: boolean;
+  lyricsOpen: boolean;
+  queueOpen: boolean;
+  onFavorite: (track: Track) => void;
+  setLyricsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setQueueOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}
+export default function Player({
+  playback,
+  current,
+  theme,
+  hasResults,
+  lyricsOpen,
+  queueOpen,
+  onFavorite,
+  setLyricsOpen,
+  setQueueOpen,
+}: PlayerProps) {
+  const {
+    audioRef,
+    getAudioElement,
+    playing,
+    shuffle,
+    setShuffle,
+    next,
+    togglePlayback,
+    repeat,
+    setRepeat,
+    playbackRate,
+    setPlaybackRate,
+    sleepDeadline,
+    sleepSeconds,
+    setSleepTimer,
+    segmentLoop,
+    applySegmentLoop,
+    clearSegmentLoop,
+    duration,
+    volume,
+    setVolume,
+    muted,
+    setMuted,
+    seekTo,
+  } = playback;
+  const position = useAudioPosition(getAudioElement);
+  const coverColors = useCoverColors(current, theme);
+  return (
+    <>
+      <footer
+        className="player"
+        aria-label="음악 플레이어"
+        style={coverColors.style}
+      >
+        <div className="player-track">
+          <button
+            className={`player-cover-tone ${coverColors.enabled ? "is-active" : ""}`}
+            aria-label={
+              coverColors.enabled ? "앨범 색감 끄기" : "앨범 색감 켜기"
+            }
+            aria-pressed={coverColors.enabled}
+            title={`${coverColors.enabled ? "앨범 색감 켜짐 · 클릭하여 끄기" : "앨범 색감 꺼짐 · 클릭하여 켜기"} · 커버가 없으면 테마 색을 유지해요`}
+            onClick={() => coverColors.setEnabled(!coverColors.enabled)}
+          >
+            <Cover track={current} />
+            <span>
+              <svg
+                className="cover-color-palette"
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M12 3a9 9 0 0 0 0 18c1.5 0 2.1-1.6 1.1-2.7-.8-.8-.2-2.3 1.1-2.3H17a5 5 0 0 0 5-5c0-4.5-4.5-8-10-8Z" />
+                <circle cx="7" cy="11" r="1.25" />
+                <circle cx="10" cy="7" r="1.25" />
+                <circle cx="15" cy="7" r="1.25" />
+                <circle cx="18" cy="11" r="1.25" />
+              </svg>
+            </span>
+          </button>
+          <div className="player-track-text">
+            <strong>{current?.title || "당신의 음악을 기다리고 있어요"}</strong>
+            <span>
+              {current?.artist || "좋아하는 음악으로 하루를 채워 보세요"}
+            </span>
+          </div>
+          {current && (
+            <IconButton
+              label={
+                current.favorite ? "현재 곡 좋아요 취소" : "현재 곡 좋아요"
+              }
+              className={current.favorite ? "liked" : ""}
+              onClick={() => onFavorite(current)}
+            >
+              <Heart
+                size={17}
+                fill={current.favorite ? "currentColor" : "none"}
+              />
+            </IconButton>
+          )}
+        </div>
+        <div className="player-center">
+          <div className="playback-controls">
+            <IconButton
+              label={shuffle ? "셔플 끄기" : "셔플 켜기"}
+              aria-pressed={shuffle}
+              className={shuffle ? "enabled" : ""}
+              onClick={() => setShuffle((v) => !v)}
+            >
+              <Shuffle size={16} />
+            </IconButton>
+            <IconButton
+              label="이전 곡"
+              title="이전 곡 · Ctrl/Cmd + ←"
+              disabled={!current}
+              onClick={() => {
+                if (position > 3) seekTo(0);
+                else next(-1);
+              }}
+            >
+              <SkipBack size={19} fill="currentColor" />
+            </IconButton>
+            <button
+              className="main-play"
+              aria-label={playing ? "일시 정지" : "재생"}
+              title="Space · 재생/일시정지"
+              onClick={togglePlayback}
+              disabled={!current && !hasResults}
+            >
+              {playing ? (
+                <Pause size={19} fill="currentColor" />
+              ) : (
+                <Play size={19} fill="currentColor" />
+              )}
+            </button>
+            <IconButton
+              label="다음 곡"
+              title="다음 곡 · Ctrl/Cmd + →"
+              disabled={!current}
+              onClick={() => next()}
+            >
+              <SkipForward size={19} fill="currentColor" />
+            </IconButton>
+            <IconButton
+              label={
+                repeat === 0
+                  ? "전체 반복 켜기"
+                  : repeat === 1
+                    ? "한 곡 반복 켜기"
+                    : "반복 끄기"
+              }
+              aria-pressed={repeat > 0}
+              className={repeat ? "enabled" : ""}
+              onClick={() => setRepeat((v) => ((v + 1) % 3) as 0 | 1 | 2)}
+            >
+              {repeat === 2 ? <Repeat1 size={16} /> : <Repeat size={16} />}
+            </IconButton>
+          </div>
+          <div className="progress-control">
+            <PlaybackSpeed
+              rate={playbackRate}
+              onChange={setPlaybackRate}
+              sleepActive={!!sleepDeadline}
+              sleepSeconds={sleepSeconds}
+              onSleep={setSleepTimer}
+              loop={segmentLoop}
+              onLoop={applySegmentLoop}
+              onClearLoop={() => {
+                clearSegmentLoop();
+              }}
+              trackId={current?.id}
+              duration={duration}
+              getPosition={() => audioRef.current?.currentTime ?? 0}
+            />
+            <span>{formatTime(position)}</span>
+            <input
+              aria-label="재생 위치"
+              title="←/→ · 5초 이동"
+              type="range"
+              min="0"
+              max={duration || 1}
+              step="0.1"
+              value={Math.min(position, duration || 1)}
+              onChange={(event) => seekTo(Number(event.target.value))}
+              disabled={!current || !duration}
+              style={
+                {
+                  "--progress": `${duration ? (position / duration) * 100 : 0}%`,
+                } as React.CSSProperties
+              }
+            />
+            <span>{formatTime(duration)}</span>
+          </div>
+        </div>
+        <div className="player-right">
+          <span className="player-bpm">
+            {current?.bpm ? (
+              <>
+                <Activity size={13} />
+                {current.bpm}
+                <small>BPM</small>
+              </>
+            ) : null}
+          </span>
+          <IconButton
+            label={muted ? "음소거 해제" : "음소거"}
+            onClick={() => setMuted((v) => !v)}
+          >
+            {muted || !volume ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </IconButton>
+          <div className="volume-control">
+            <span className="volume-value" aria-hidden="true">
+              {muted ? 0 : Math.round(volume * 100)}%
+            </span>
+            <input
+              className="volume-slider"
+              type="range"
+              aria-label="볼륨"
+              aria-valuetext={`${muted ? 0 : Math.round(volume * 100)}%`}
+              min="0"
+              max="1"
+              step="0.01"
+              value={muted ? 0 : volume}
+              onChange={(e) => {
+                setVolume(Number(e.target.value));
+                setMuted(false);
+              }}
+              style={
+                {
+                  "--progress": `${muted ? 0 : volume * 100}%`,
+                } as React.CSSProperties
+              }
+            />
+          </div>
+          <span className="player-divider" />
+          <IconButton
+            label="가사 보기"
+            className={`lyrics-toggle ${lyricsOpen ? "enabled" : ""}`}
+            aria-pressed={lyricsOpen}
+            onClick={() => {
+              setLyricsOpen((value) => !value);
+              setQueueOpen(false);
+            }}
+          >
+            <LyricsIcon size={21} />
+          </IconButton>
+          <IconButton
+            label="재생 대기열"
+            className={queueOpen ? "enabled" : ""}
+            aria-pressed={queueOpen}
+            onClick={() => {
+              setQueueOpen((v) => !v);
+              setLyricsOpen(false);
+            }}
+          >
+            <ListMusic size={20} />
+          </IconButton>
+        </div>
+        <PlayerWaveform
+          track={current}
+          playing={playing}
+          position={position}
+          volume={volume}
+          muted={muted}
+          audio={getAudioElement}
+        />
+      </footer>
+      <audio ref={audioRef} {...playback.audioEvents} />
+    </>
+  );
+}

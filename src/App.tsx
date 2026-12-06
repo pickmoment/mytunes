@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  ChangeEvent,
-  DragEvent,
-  FormEvent,
-  ReactNode,
-  PointerEvent as ReactPointerEvent,
-} from "react";
+import type { DragEvent, FormEvent } from "react";
 import {
   Activity,
   ArrowRight,
@@ -13,48 +7,41 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Disc3,
-  Ellipsis,
   ExternalLink,
-  FileAudio,
   FolderOpen,
   Headphones,
-  Heart,
-  History,
   Info,
   LayoutGrid,
-  Library,
   Link2,
   ListMusic,
   LoaderCircle,
   Menu,
   Music2,
   Palette,
-  Pause,
   Play,
   Plus,
-  Repeat,
-  Repeat1,
   RefreshCw,
   Search,
   Shuffle,
-  SkipBack,
-  SkipForward,
   SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
-  Volume2,
-  VolumeX,
   X,
   Type,
   ListPlus,
   Pencil,
-  GripVertical,
   Tag,
   Minus,
 } from "lucide-react";
-import type { Filters, InitialTrackInfo, Playlist, Sort, Track } from "./types";
+import type {
+  Filters,
+  InitialTrackInfo,
+  ListeningHistory,
+  Playlist,
+  Sort,
+  Track,
+} from "./types";
 import {
   emptyFilters,
   filterTracks,
@@ -69,6 +56,7 @@ import {
   readEmbeddedLyrics,
   readTrack,
   readInitialTrackInfo,
+  resolveAudioBlob,
 } from "./audio";
 import { storage } from "./storage";
 import { clearInvalidBpm, needsBpmRepair } from "./bpm-policy";
@@ -80,138 +68,21 @@ import { movePlaylist } from "./playlists";
 import LyricsPanel from "./LyricsPanel";
 import { LYRICS_VERSION } from "./lyrics";
 import TrackAnnotations from "./TrackAnnotations";
-import LyricsIcon from "./LyricsIcon";
-import PlayerWaveform from "./PlayerWaveform";
-import PlaybackSpeed from "./PlaybackSpeed";
 import { normalizeTags, tagKey } from "./tags";
-import { useCoverColors } from "./useCoverColors";
+import { Cover, Dialog, IconButton } from "./ui";
+import Player from "./Player";
+import TrackCollection from "./TrackCollection";
+import QueuePanel from "./QueuePanel";
+import Sidebar from "./Sidebar";
+import { usePlayback } from "./usePlayback";
 import { restoreTrackInfo } from "./track-info";
 import { getRecentTracks, mergePlayCounts } from "./listening-history";
 import TagInput from "./TagInput";
+import type { TrackPatch } from "./track-updates";
 
 type View = "library" | "favorites" | string;
 type Modal =
   "add" | "playlist" | "about" | "theme" | "rename-playlist" | "tags" | null;
-type SegmentLoop = { trackId: string; start: number; end: number };
-type PlaylistDrag = {
-  id: string;
-  targetId: string;
-  after: boolean;
-  pointerId: number;
-  startY: number;
-  moved: boolean;
-};
-const palette = ["moss", "rose", "sand", "blue", "violet", "copper"];
-const colorFor = (id: string) =>
-  palette[[...id].reduce((s, c) => s + c.charCodeAt(0), 0) % palette.length];
-function Cover({
-  track,
-  className = "",
-}: {
-  track?: Track;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`cover ${track ? colorFor(track.id) : "moss"} ${className}`}
-    >
-      {track?.artwork ? (
-        <img src={track.artwork} alt={`${track.album || track.title} 커버`} />
-      ) : (
-        <>
-          <div className="cover-orbit" />
-          <Disc3 aria-hidden="true" />
-        </>
-      )}
-    </div>
-  );
-}
-function IconButton({
-  children,
-  label,
-  className = "",
-  ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={`icon-button ${className}`}
-      {...props}
-    >
-      {children}
-    </button>
-  );
-}
-function Dialog({
-  title,
-  eyebrow,
-  children,
-  close,
-}: {
-  title: string;
-  eyebrow?: string;
-  children: ReactNode;
-  close: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    const elements = () =>
-      [
-        ...(ref.current?.querySelectorAll<HTMLElement>(
-          "button, input, select, textarea, a[href]",
-        ) ?? []),
-      ].filter((e) => !e.hasAttribute("disabled"));
-    elements()[0]?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-      if (e.key === "Tab") {
-        const all = elements();
-        if (e.shiftKey && document.activeElement === all[0]) {
-          e.preventDefault();
-          all.at(-1)?.focus();
-        } else if (!e.shiftKey && document.activeElement === all.at(-1)) {
-          e.preventDefault();
-          all[0]?.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      before?.focus();
-    };
-  }, [close]);
-  return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="dialog"
-      >
-        <IconButton label="닫기" className="dialog-close" onClick={close}>
-          <X size={20} />
-        </IconButton>
-        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 export default function App() {
   const { typography, selectTypography } = useTypography();
   const [typographyStorageError, setTypographyStorageError] = useState(false);
@@ -226,9 +97,6 @@ export default function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const playlistsRef = useRef(playlists);
   playlistsRef.current = playlists;
-  const [playlistDrag, setPlaylistDrag] = useState<PlaylistDrag | null>(null);
-  const playlistDragRef = useRef<PlaylistDrag | null>(null);
-  const playlistNavRef = useRef<HTMLDivElement>(null);
   const [renamingPlaylistId, setRenamingPlaylistId] = useState<string>();
   const [renameValue, setRenameValue] = useState("");
   const [ready, setReady] = useState(false);
@@ -272,16 +140,6 @@ export default function App() {
     editSession.current++;
     setResetMetadataDraft(null);
   }, [editing?.id]);
-  const [queue, setQueue] = useState<string[]>([]);
-  const [currentId, setCurrentId] = useState<string>();
-  const [playing, setPlaying] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(1);
-  const [sleepDeadline, setSleepDeadline] = useState<number | null>(null);
-  const [sleepSeconds, setSleepSeconds] = useState(0);
-  const sleepPausedRef = useRef(false);
-  const [segmentLoop, setSegmentLoop] = useState<SegmentLoop | null>(null);
-  const segmentLoopRef = useRef(segmentLoop);
-  segmentLoopRef.current = segmentLoop;
   const [tagDraft, setTagDraft] = useState("");
   const [tagAction, setTagAction] = useState<"add" | "remove">("add");
   const [tagSaving, setTagSaving] = useState(false);
@@ -291,17 +149,6 @@ export default function App() {
     seek: (_delta: number) => {},
     skip: (_direction: number) => {},
   });
-  keyboardActions.current = {
-    toggle: togglePlayback,
-    seek: seekBy,
-    skip: next,
-  };
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.7);
-  const [muted, setMuted] = useState(false);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState<0 | 1 | 2>(0);
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [lyricsLoadingId, setLyricsLoadingId] = useState<string>();
@@ -309,15 +156,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [storageUsage, setStorageUsage] = useState("");
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const playRequest = useRef(0);
-  const playbackCounted = useRef(false);
-  const previousUrl = useRef<string | undefined>(undefined);
   const fileRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const getAudioElement = useCallback(() => audioRef.current, []);
-  const current = tracks.find((t) => t.id === currentId);
-  const coverColors = useCoverColors(current, theme);
   const selectedPlaylist = playlists.find((p) => p.id === view);
   const recentTracks = useMemo(() => getRecentTracks(tracks), [tracks]);
   const baseTracks = useMemo(
@@ -372,6 +212,35 @@ export default function App() {
   const closeEdit = useCallback(() => setEditing(null), []);
   const notify = useCallback((message: string) => setToast(message), []);
 
+  const playback = usePlayback({
+    tracksRef,
+    results,
+    notify,
+    onRecord: applyListeningHistory,
+    onDuration: (id, duration) => {
+      const track = tracksRef.current.find((item) => item.id === id);
+      if (track && Math.abs(track.duration - duration) > 0.5)
+        void persistTrack(storage.patchTrack(id, { duration }));
+    },
+  });
+  const {
+    audioRef,
+    currentId,
+    playing,
+    queue,
+    startTrack,
+    playResults,
+    next,
+    togglePlayback,
+    seekBy,
+  } = playback;
+  const current = tracks.find((track) => track.id === currentId);
+  keyboardActions.current = {
+    toggle: togglePlayback,
+    seek: seekBy,
+    skip: next,
+  };
+
   useEffect(() => {
     let cancelled = false;
     async function restoreLibrary() {
@@ -407,22 +276,21 @@ export default function App() {
             `${i + 1}/${repairs.length} · ${track.title} BPM 다시 분석 중`,
           );
           // Persist the cleared value even if fetching or decoding later fails.
-          await storage.saveTrack(track);
+          await storage.repairBpm(track.id);
           try {
-            const blob =
-              track.blob ||
-              (track.url ? await fetchAudio(track.url) : undefined);
+            const blob = await resolveAudioBlob(track);
             if (!blob) throw new Error("음악 파일을 찾지 못했습니다.");
             await finishAnalysis(track, blob);
           } catch {
             const latest = tracksRef.current.find((t) => t.id === track.id);
             if (latest)
-              await saveTrack({
-                ...latest,
-                analysis: "unavailable",
-                bpmRepairPending: false,
-                note: "비정상 BPM 값을 제외했습니다. 음악에 접근할 수 없어 분석하지 못했어요. 파일을 다시 추가하거나 BPM을 직접 입력해 주세요.",
-              });
+              await persistTrack(
+                storage.patchTrack(latest.id, {
+                  analysis: "unavailable",
+                  bpmRepairPending: false,
+                  note: "비정상 BPM 값을 제외했습니다. 음악에 접근할 수 없어 분석하지 못했어요. 파일을 다시 추가하거나 BPM을 직접 입력해 주세요.",
+                }),
+              );
           }
         }
         if (!cancelled)
@@ -490,27 +358,6 @@ export default function App() {
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
   useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = volume;
-      audioRef.current.muted = muted;
-    }
-  }, [volume, muted]);
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.defaultPlaybackRate = playbackRate;
-      audio.playbackRate = playbackRate;
-      audio.preservesPitch = true;
-    }
-  }, [playbackRate]);
-  useEffect(
-    () => () => {
-      if (previousUrl.current?.startsWith("blob:"))
-        URL.revokeObjectURL(previousUrl.current);
-    },
-    [],
-  );
-  useEffect(() => {
     if (modal === "about")
       navigator.storage
         ?.estimate()
@@ -530,103 +377,10 @@ export default function App() {
       void loadTrackLyrics(track);
   }, [lyricsOpen, currentId]);
 
-  useEffect(() => {
-    if (!sleepDeadline) return;
-    let fired = false;
-    const tick = () => {
-      if (fired) return;
-      const remaining = Math.max(
-        0,
-        Math.ceil((sleepDeadline - Date.now()) / 1000),
-      );
-      setSleepSeconds(remaining);
-      if (!remaining) {
-        fired = true;
-        sleepPausedRef.current = true;
-        audioRef.current?.pause();
-        setSleepDeadline(null);
-        notify("슬립 타이머가 끝나 음악을 일시정지했어요.");
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 1000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [sleepDeadline, notify]);
-  useEffect(() => {
-    if (!playing || !segmentLoop) return;
-    let frame = 0;
-    const monitor = () => {
-      const audio = audioRef.current;
-      if (
-        audio &&
-        audio.dataset.trackId === segmentLoop.trackId &&
-        audio.readyState >= 1 &&
-        (audio.currentTime >= segmentLoop.end ||
-          audio.currentTime < segmentLoop.start - 0.03)
-      ) {
-        audio.currentTime = segmentLoop.start;
-        setPosition(segmentLoop.start);
-      }
-      frame = requestAnimationFrame(monitor);
-    };
-    frame = requestAnimationFrame(monitor);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, segmentLoop]);
-  function setSleepTimer(minutes: number | null) {
-    sleepPausedRef.current = false;
-    setSleepSeconds(minutes ? minutes * 60 : 0);
-    setSleepDeadline(minutes ? Date.now() + minutes * 60000 : null);
-    notify(
-      minutes
-        ? `${minutes}분 후 음악을 일시정지합니다.`
-        : "슬립 타이머를 해제했어요.",
-    );
-  }
-  function applySegmentLoop(start: number, end: number) {
-    const audio = audioRef.current;
-    if (
-      !currentId ||
-      !audio ||
-      !Number.isFinite(start) ||
-      !Number.isFinite(end) ||
-      !Number.isFinite(audio.duration) ||
-      start < 0 ||
-      end - start < 0.25 ||
-      end > audio.duration
-    ) {
-      notify(
-        "A와 B는 곡 안의 시점이어야 하고, B는 A보다 최소 0.25초 뒤여야 해요.",
-      );
-      return;
-    }
-    const loop = { trackId: currentId, start, end };
-    segmentLoopRef.current = loop;
-    setSegmentLoop(loop);
-    audio.currentTime = start;
-    setPosition(start);
-    notify("A–B 구간 반복을 설정했어요.");
-  }
-  function handleEnded() {
-    if (sleepPausedRef.current) return;
-    const loop = segmentLoopRef.current,
-      audio = audioRef.current;
-    if (loop && audio && loop.trackId === audio.dataset.trackId) {
-      audio.currentTime = loop.start;
-      setPosition(loop.start);
-      void audio
-        .play()
-        .catch(() => notify("재생 버튼을 눌러 구간 반복을 이어가세요."));
-      return;
-    }
-    next(1, true);
-  }
-  async function saveTrack(track: Track) {
+  async function persistTrack(operation: Promise<Track | undefined>) {
     try {
-      track = await storage.saveTrack(track);
+      const track = await operation;
+      if (!track) return false;
       const next = tracksRef.current.some((t) => t.id === track.id)
         ? tracksRef.current.map((t) => (t.id === track.id ? track : t))
         : [...tracksRef.current, track];
@@ -667,28 +421,9 @@ export default function App() {
           ? e.message
           : "브라우저에서 분석할 수 없는 형식입니다. 재생과 BPM 직접 입력을 시도해 보세요.";
     }
-    const latest = tracksRef.current.find((t) => t.id === track.id);
-    if (latest)
-      await saveTrack({
-        ...latest,
-        duration: analyzed.duration || latest.duration,
-        initialInfo: latest.initialInfo
-          ? {
-              ...latest.initialInfo,
-              bpm: analyzed.bpm,
-              bpmSource: analyzed.bpmSource,
-              analysis: analyzed.analysis,
-              note: analyzed.note,
-            }
-          : undefined,
-        bpm: latest.bpmSource === "manual" ? latest.bpm : analyzed.bpm,
-        bpmSource:
-          latest.bpmSource === "manual" ? "manual" : analyzed.bpmSource,
-        analysis: analyzed.analysis,
-        bpmRepairPending: false,
-        note: analyzed.note,
-      });
+    await persistTrack(storage.completeAnalysis(track.id, analyzed));
   }
+
   async function importFiles(files: File[]) {
     if (busyRef.current) {
       notify("현재 추가 작업이 끝날 때까지 잠시 기다려 주세요.");
@@ -721,7 +456,7 @@ export default function App() {
           duplicates++;
           continue;
         }
-        if (await saveTrack(track)) {
+        if (await persistTrack(storage.addTrack(track))) {
           added++;
           await finishAnalysis(track, file);
         } else {
@@ -804,7 +539,7 @@ export default function App() {
         };
       }
       if (urlTitle.trim()) track.title = urlTitle.trim();
-      if (await saveTrack(track)) {
+      if (await persistTrack(storage.addTrack(track))) {
         setModal(null);
         setUrlInput("");
         setUrlTitle("");
@@ -823,80 +558,7 @@ export default function App() {
       busyRef.current = false;
     }
   }
-  async function startTrack(id: string, ids?: string[]) {
-    const track = tracksRef.current.find((t) => t.id === id),
-      audio = audioRef.current;
-    if (!track || !audio) return;
-    sleepPausedRef.current = false;
-    if (id !== currentId) {
-      segmentLoopRef.current = null;
-      setSegmentLoop(null);
-    }
-    if (ids) setQueue(ids);
-    if (id === currentId && audio.src) {
-      if (audio.ended) playbackCounted.current = false;
-      try {
-        await audio.play();
-      } catch {
-        notify("재생하지 못했습니다. 음악 파일 형식이나 링크를 확인해 주세요.");
-      }
-      return;
-    }
-    const requestId = ++playRequest.current;
-    audio.pause();
-    const source = track.blob ? URL.createObjectURL(track.blob) : track.url;
-    if (!source) {
-      notify("음악 파일을 찾을 수 없습니다.");
-      return;
-    }
-    if (previousUrl.current?.startsWith("blob:"))
-      URL.revokeObjectURL(previousUrl.current);
-    previousUrl.current = source;
-    setCurrentId(id);
-    setPosition(0);
-    setDuration(track.duration);
-    playbackCounted.current = false;
-    audio.dataset.trackId = id;
-    audio.src = source;
-    audio.load();
-    audio.defaultPlaybackRate = playbackRate;
-    audio.playbackRate = playbackRate;
-    audio.preservesPitch = true;
-    try {
-      await audio.play();
-    } catch (error) {
-      if (
-        requestId === playRequest.current &&
-        !(error instanceof DOMException && error.name === "AbortError")
-      ) {
-        setPlaying(false);
-        notify(
-          "재생하지 못했습니다. 지원되는 음악 파일인지, 링크가 유효한지 확인해 주세요.",
-        );
-      }
-    }
-  }
-  async function recordPlayback() {
-    const audio = audioRef.current;
-    const id = audio?.dataset.trackId;
-    if (
-      !id ||
-      !audio ||
-      audio.paused ||
-      audio.readyState < 2 ||
-      playbackCounted.current
-    )
-      return;
-    playbackCounted.current = true;
-    try {
-      applyListeningHistory(await storage.recordPlay(id));
-    } catch {
-      notify(
-        "재생횟수를 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.",
-      );
-    }
-  }
-  function applyListeningHistory(saved: Track[]) {
+  function applyListeningHistory(saved: ListeningHistory[]) {
     const byId = new Map(saved.map((track) => [track.id, track]));
     const next = tracksRef.current.map((track) => {
       const stored = byId.get(track.id);
@@ -955,96 +617,31 @@ export default function App() {
     lyricsRequests.current.add(track.id);
     setLyricsLoadingId(track.id);
     try {
-      const blob =
-        track.blob || (track.url ? await fetchAudio(track.url) : undefined);
+      const blob = await resolveAudioBlob(track);
       if (!blob) throw new Error("음악 파일을 찾을 수 없습니다.");
       const lyrics = await readEmbeddedLyrics(blob);
       const latest = tracksRef.current.find((item) => item.id === track.id);
       if (latest)
-        await saveTrack({
-          ...latest,
-          lyrics,
-          lyricsVersion: LYRICS_VERSION,
-          lyricsStatus: lyrics ? "found" : "none",
-        });
+        await persistTrack(
+          storage.patchTrack(latest.id, {
+            lyrics,
+            lyricsVersion: LYRICS_VERSION,
+            lyricsStatus: lyrics ? "found" : "none",
+          }),
+        );
     } catch {
       const latest = tracksRef.current.find((item) => item.id === track.id);
       if (latest)
-        await saveTrack({
-          ...latest,
-          lyricsStatus: "unavailable",
-          lyricsVersion: LYRICS_VERSION,
-        });
+        await persistTrack(
+          storage.patchTrack(latest.id, {
+            lyricsStatus: "unavailable",
+            lyricsVersion: LYRICS_VERSION,
+          }),
+        );
     } finally {
       lyricsRequests.current.delete(track.id);
       setLyricsLoadingId((id) => (id === track.id ? undefined : id));
     }
-  }
-  function playResults(random = false) {
-    const ids = results.map((t) => t.id);
-    if (!ids.length) return;
-    if (random) {
-      for (let i = ids.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [ids[i], ids[j]] = [ids[j], ids[i]];
-      }
-    }
-    void startTrack(ids[0], ids);
-  }
-  function next(direction = 1, ended = false) {
-    const ids = queue.filter((id) =>
-      tracksRef.current.some((t) => t.id === id),
-    );
-    if (!ids.length) return;
-    if (ended && repeat === 2) {
-      if (audioRef.current) {
-        playbackCounted.current = false;
-        audioRef.current.currentTime = 0;
-        void audioRef.current
-          .play()
-          .catch(() => notify("재생 버튼을 눌러 다시 시작해 주세요."));
-      }
-      return;
-    }
-    const index = ids.indexOf(currentId || "");
-    let nextIndex = index + direction;
-    if (shuffle && direction > 0 && ids.length > 1) {
-      const choices = ids.filter((id) => id !== currentId);
-      void startTrack(choices[Math.floor(Math.random() * choices.length)]);
-      return;
-    }
-    if (ended && nextIndex >= ids.length && repeat === 0) {
-      setPlaying(false);
-      return;
-    }
-    nextIndex = (nextIndex + ids.length) % ids.length;
-    void startTrack(ids[nextIndex]);
-  }
-  function togglePlayback() {
-    sleepPausedRef.current = false;
-    const audio = audioRef.current;
-    if (!currentId) {
-      playResults();
-      return;
-    }
-    if (!audio) return;
-    if (audio.ended) playbackCounted.current = false;
-    if (!audio.paused) audio.pause();
-    else
-      void audio.play().catch((error) => {
-        if (!(error instanceof DOMException && error.name === "AbortError"))
-          notify("재생을 시작할 수 없습니다. 파일 또는 링크를 확인해 주세요.");
-      });
-  }
-  function seekBy(delta: number) {
-    const audio = audioRef.current;
-    if (!audio?.src || !Number.isFinite(audio.duration)) return;
-    const target = Math.max(
-      0,
-      Math.min(audio.duration, audio.currentTime + delta),
-    );
-    audio.currentTime = target;
-    setPosition(target);
   }
   async function saveSelectedTags(event: FormEvent) {
     event.preventDefault();
@@ -1079,7 +676,7 @@ export default function App() {
     }
   }
   async function toggleFavorite(track: Track) {
-    await saveTrack({ ...track, favorite: !track.favorite });
+    await persistTrack(storage.toggleFavorite(track.id));
   }
   async function removeTrack(track: Track) {
     if (
@@ -1090,16 +687,12 @@ export default function App() {
       return;
     try {
       await storage.deleteTrack(track.id);
-      setTracks((old) => old.filter((t) => t.id !== track.id));
-      setQueue((old) => old.filter((id) => id !== track.id));
-      if (currentId === track.id) {
-        audioRef.current?.pause();
-        audioRef.current?.removeAttribute("src");
-        audioRef.current?.load();
-        setCurrentId(undefined);
-        setPosition(0);
-        setDuration(0);
-      }
+      const remaining = tracksRef.current.filter(
+        (item) => item.id !== track.id,
+      );
+      tracksRef.current = remaining;
+      setTracks(remaining);
+      playback.removeFromQueue(track.id);
       setEditing(null);
       notify("라이브러리에서 삭제했어요.");
     } catch {
@@ -1312,60 +905,6 @@ export default function App() {
       playlistWriteBusy.current = false;
     }
   }
-  function beginPlaylistDrag(
-    event: ReactPointerEvent<HTMLButtonElement>,
-    id: string,
-  ) {
-    if (event.button !== 0 || playlistWriteBusy.current) return;
-    event.preventDefault();
-    event.currentTarget.focus();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const drag: PlaylistDrag = {
-      id,
-      targetId: id,
-      after: false,
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      moved: false,
-    };
-    playlistDragRef.current = drag;
-    setPlaylistDrag(drag);
-  }
-  function movePlaylistDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    const drag = playlistDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const moved = drag.moved || Math.abs(event.clientY - drag.startY) > 4;
-    const target = document
-      .elementFromPoint(event.clientX, event.clientY)
-      ?.closest<HTMLElement>("[data-playlist-id]");
-    const rect = target?.getBoundingClientRect();
-    const next = {
-      ...drag,
-      moved,
-      targetId: target?.dataset.playlistId ?? "",
-      after: rect ? event.clientY > rect.top + rect.height / 2 : false,
-    };
-    playlistDragRef.current = next;
-    setPlaylistDrag(next);
-    const nav = playlistNavRef.current;
-    if (nav) {
-      const bounds = nav.getBoundingClientRect();
-      if (event.clientY < bounds.top + 25) nav.scrollTop -= 10;
-      else if (event.clientY > bounds.bottom - 25) nav.scrollTop += 10;
-    }
-  }
-  function endPlaylistDrag(
-    event: ReactPointerEvent<HTMLButtonElement>,
-    cancelled = false,
-  ) {
-    const drag = playlistDragRef.current;
-    playlistDragRef.current = null;
-    setPlaylistDrag(null);
-    if (event.currentTarget.hasPointerCapture(event.pointerId))
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    if (!cancelled && drag?.moved && drag.targetId)
-      void persistPlaylistMove(drag.id, drag.targetId, drag.after);
-  }
   function changeView(nextView: View) {
     setView(nextView);
     setSort(nextView === "recent" ? "played" : "added");
@@ -1382,13 +921,6 @@ export default function App() {
     setDragging(false);
     if (e.dataTransfer.files.length)
       void importFiles([...e.dataTransfer.files]);
-  }
-  function seek(e: ChangeEvent<HTMLInputElement>) {
-    const value = Number(e.target.value);
-    if (audioRef.current && Number.isFinite(audioRef.current.duration)) {
-      audioRef.current.currentTime = value;
-      setPosition(value);
-    }
   }
   return (
     <div
@@ -1412,149 +944,25 @@ export default function App() {
       {sidebarOpen && (
         <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />
       )}
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
-        <a
-          className="brand"
-          href="#"
-          onClick={(e) => {
-            e.preventDefault();
-            changeView("library");
-          }}
-        >
-          <span className="brand-icon">
-            <AudioLines size={24} strokeWidth={2.5} />
-          </span>
-          mytunes<span className="brand-dot">.</span>
-        </a>
-        <div className="workspace-label">YOUR MUSIC, YOUR SPACE</div>
-        <div className="nav-label">라이브러리</div>
-        <nav aria-label="음악 라이브러리">
-          <button
-            className={`nav-item ${view === "library" ? "active" : ""}`}
-            onClick={() => changeView("library")}
-          >
-            <Library size={19} />
-            <span>모든 음악</span>
-            <span className="nav-count">{tracks.length}</span>
-          </button>
-          <button
-            className={`nav-item ${view === "favorites" ? "active" : ""}`}
-            onClick={() => changeView("favorites")}
-          >
-            <Heart size={19} />
-            <span>좋아하는 음악</span>
-            <span className="nav-count">
-              {tracks.filter((t) => t.favorite).length}
-            </span>
-          </button>
-          <button
-            className={`nav-item ${view === "recent" ? "active" : ""}`}
-            onClick={() => changeView("recent")}
-          >
-            <History size={19} />
-            <span>최근 재생</span>
-            <span className="nav-count">{recentTracks.length}</span>
-          </button>
-        </nav>
-        <div className="nav-label playlist-label">
-          플레이리스트
-          <IconButton
-            label="새 플레이리스트 만들기"
-            disabled={!ready}
-            onClick={() =>
-              openPlaylistComposer(
-                results.map((t) => t.id),
-                true,
-              )
-            }
-          >
-            <Plus size={16} />
-          </IconButton>
-        </div>
-        <div
-          ref={playlistNavRef}
-          className="playlist-nav"
-          tabIndex={0}
-          role="region"
-          aria-label="저장한 플레이리스트"
-        >
-          {playlists.length ? (
-            playlists.map((p) => (
-              <div
-                key={p.id}
-                data-playlist-id={p.id}
-                className={`playlist-nav-row ${view === p.id ? "active" : ""} ${playlistDrag?.id === p.id && playlistDrag.moved ? "is-dragging" : ""} ${playlistDrag?.moved && playlistDrag.targetId === p.id && playlistDrag.id !== p.id ? (playlistDrag.after ? "drop-after" : "drop-before") : ""}`}
-              >
-                <button
-                  className="playlist-drag-handle"
-                  aria-label={`${p.name} 순서 변경`}
-                  title="드래그하여 순서 변경 · Alt+↑/↓"
-                  onPointerDown={(event) => beginPlaylistDrag(event, p.id)}
-                  onPointerMove={movePlaylistDrag}
-                  onPointerUp={endPlaylistDrag}
-                  onPointerCancel={(event) => endPlaylistDrag(event, true)}
-                  onKeyDown={(event) => {
-                    if (
-                      !event.altKey ||
-                      !["ArrowUp", "ArrowDown"].includes(event.key)
-                    )
-                      return;
-                    event.preventDefault();
-                    const index = playlistsRef.current.findIndex(
-                      (playlist) => playlist.id === p.id,
-                    );
-                    const direction = event.key === "ArrowDown" ? 1 : -1;
-                    const target = playlistsRef.current[index + direction];
-                    if (target)
-                      void persistPlaylistMove(p.id, target.id, direction > 0);
-                  }}
-                >
-                  <GripVertical size={15} />
-                </button>
-                <button
-                  className={`nav-item ${view === p.id ? "active" : ""}`}
-                  onClick={() => changeView(p.id)}
-                  title={p.name}
-                >
-                  <ListMusic size={16} />
-                  <span>{p.name}</span>
-                  <span className="nav-count">
-                    {
-                      p.trackIds.filter((id) =>
-                        tracks.some((track) => track.id === id),
-                      ).length
-                    }
-                  </span>
-                </button>
-                <IconButton
-                  label={`${p.name} 이름 수정`}
-                  className="playlist-rename"
-                  onClick={() => openPlaylistRename(p)}
-                >
-                  <Pencil size={13} />
-                </IconButton>
-              </div>
-            ))
-          ) : (
-            <div className="playlist-hint">
-              마음에 드는 흐름을
-              <br />
-              플레이리스트로 담아 보세요.
-            </div>
-          )}
-        </div>
-        <div className="sidebar-bottom">
-          <div className="local-note">
-            <span className="status-dot" />
-            오직 이 브라우저에 저장<div>내 음악은 내 공간에.</div>
-          </div>
-          <button className="about-button" onClick={() => setModal("about")}>
-            <Info size={16} />
-            mytunes 알아보기
-            <ChevronRight size={15} />
-          </button>
-        </div>
-      </aside>
+      <Sidebar
+        open={sidebarOpen}
+        view={view}
+        tracks={tracks}
+        playlists={playlists}
+        ready={ready}
+        recentCount={recentTracks.length}
+        mutationBusy={playlistWriteBusy}
+        changeView={changeView}
+        onCreatePlaylist={() =>
+          openPlaylistComposer(
+            results.map((track) => track.id),
+            true,
+          )
+        }
+        openPlaylistRename={openPlaylistRename}
+        persistPlaylistMove={persistPlaylistMove}
+        onAbout={() => setModal("about")}
+      />
       <div className="main-shell">
         <header className="topbar">
           <div className="breadcrumb">
@@ -2133,320 +1541,26 @@ export default function App() {
                     : "YOUR NEXT FAVORITE IS WAITING"}
                 </span>
               </div>
-            ) : layout === "list" ? (
-              <div className="track-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th className="selection-cell">
-                        <input
-                          type="checkbox"
-                          checked={allVisibleSelected}
-                          ref={(element) => {
-                            if (element)
-                              element.indeterminate =
-                                !allVisibleSelected &&
-                                results.some((t) =>
-                                  selectedTrackIds.includes(t.id),
-                                );
-                          }}
-                          onChange={toggleVisibleSelection}
-                          aria-label="현재 결과 전체 선택"
-                        />
-                      </th>
-
-                      <th className="track-title-cell">곡 정보</th>
-                      <th className="album-cell">앨범</th>
-                      <th className="genre-cell">장르</th>
-                      <th className="bpm-cell">BPM</th>
-                      <th className="source-cell">소스</th>
-                      <th className="play-count-cell" scope="col">
-                        재생횟수
-                      </th>
-                      <th className="time-cell">
-                        <span className="sr-only">재생 시간</span>
-                        <Headphones size={14} />
-                      </th>
-                      <th>
-                        <span className="sr-only">작업</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {results.map((t) => (
-                      <tr
-                        key={t.id}
-                        className={`${currentId === t.id ? "current-row" : ""} ${selectedTrackIds.includes(t.id) ? "selected-track-row" : ""}`}
-                        onDoubleClick={(event) => {
-                          if (
-                            (event.target as HTMLElement).closest(
-                              "button,input,a",
-                            )
-                          )
-                            return;
-                          void startTrack(
-                            t.id,
-                            results.map((track) => track.id),
-                          );
-                        }}
-                      >
-                        <td
-                          className="selection-cell"
-                          onDoubleClick={(event) => event.stopPropagation()}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedTrackIds.includes(t.id)}
-                            onChange={() => toggleTrackSelection(t.id)}
-                            aria-label={`${t.title} 선택`}
-                          />
-                        </td>
-
-                        <td>
-                          <div className="track-info">
-                            <button
-                              className="cover-button"
-                              aria-label={`${t.title} 재생`}
-                              onClick={() =>
-                                void startTrack(
-                                  t.id,
-                                  results.map((track) => track.id),
-                                )
-                              }
-                            >
-                              <Cover track={t} />
-                              <span className="cover-play-overlay">
-                                {currentId === t.id && playing ? (
-                                  <AudioLines size={18} />
-                                ) : (
-                                  <Play size={16} fill="currentColor" />
-                                )}
-                              </span>
-                            </button>
-                            <div className="track-labels">
-                              <button
-                                className="track-name"
-                                title="눌러서 재생"
-                                onClick={() =>
-                                  void startTrack(
-                                    t.id,
-                                    results.map((track) => track.id),
-                                  )
-                                }
-                              >
-                                <strong>{t.title}</strong>
-                                <span>{t.artist}</span>
-                              </button>
-                              <TrackAnnotations
-                                showLyrics={false}
-                                track={t}
-                                loading={
-                                  lyricsLoadingId === t.id ||
-                                  lyricsRequests.current.has(t.id)
-                                }
-                                onCheck={() => void loadTrackLyrics(t)}
-                              />
-                            </div>
-                          </div>
-                        </td>
-                        <td className="album-cell">
-                          <span className="cell-ellipsis">
-                            {t.album || "—"}
-                          </span>
-                        </td>
-                        <td className="genre-cell">
-                          {t.genre ? (
-                            <span className="genre-tag">{t.genre}</span>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                        <td className="bpm-cell">
-                          <span
-                            className={`bpm-value ${t.bpm ? "" : "muted"}`}
-                            title={
-                              t.bpmSource === "analysis"
-                                ? "오디오 분석으로 추정한 BPM"
-                                : t.bpmSource === "manual"
-                                  ? "직접 입력한 BPM"
-                                  : "파일 태그의 BPM"
-                            }
-                          >
-                            {t.analysis === "pending" ? (
-                              <LoaderCircle size={14} className="spin" />
-                            ) : (
-                              <>
-                                {t.bpm || "—"}
-                                {t.bpmSource === "analysis" && <i>≈</i>}
-                              </>
-                            )}
-                          </span>
-                        </td>
-                        <td className="source-cell">
-                          <span className="source-badge">
-                            {t.source === "url" ? (
-                              <Link2 size={12} />
-                            ) : (
-                              <FileAudio size={12} />
-                            )}
-                            <span>
-                              {t.source === "url"
-                                ? "링크"
-                                : t.source === "demo"
-                                  ? "데모"
-                                  : t.format}
-                            </span>
-                          </span>
-                        </td>
-                        <td className="play-count-cell">
-                          <span
-                            className="cell-ellipsis"
-                            title={`${getPlayCount(t).toLocaleString("ko-KR")}회 재생`}
-                          >
-                            {getPlayCount(t).toLocaleString("ko-KR")}
-                          </span>
-                        </td>
-                        <td className="time-cell">
-                          {t.duration ? formatTime(t.duration) : "—"}
-                        </td>
-                        <td className="row-actions">
-                          <IconButton
-                            label={`${t.title} 플레이리스트에 추가`}
-                            onClick={() => openPlaylistComposer([t.id])}
-                          >
-                            <ListPlus size={16} />
-                          </IconButton>
-                          {selectedPlaylist && (
-                            <IconButton
-                              label={`${t.title} 이 플레이리스트에서 빼기`}
-                              className="remove-playlist-track"
-                              onClick={() =>
-                                void removeFromCurrentPlaylist([t.id])
-                              }
-                            >
-                              <Minus size={15} />
-                            </IconButton>
-                          )}
-                          <IconButton
-                            label={`${t.title} ${t.favorite ? "좋아요 취소" : "좋아요"}`}
-                            className={t.favorite ? "liked" : ""}
-                            onClick={() => void toggleFavorite(t)}
-                          >
-                            <Heart
-                              size={16}
-                              fill={t.favorite ? "currentColor" : "none"}
-                            />
-                          </IconButton>
-                          <IconButton
-                            label={`${t.title} 정보 및 편집`}
-                            onClick={() => setEditing(t)}
-                          >
-                            <Ellipsis size={18} />
-                          </IconButton>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             ) : (
-              <div className="track-grid">
-                {results.map((t) => (
-                  <article
-                    key={t.id}
-                    className={
-                      currentId === t.id
-                        ? "track-card current-card"
-                        : "track-card"
-                    }
-                  >
-                    <div className="card-art">
-                      <Cover track={t} />
-                      <label className="card-selection">
-                        <input
-                          type="checkbox"
-                          checked={selectedTrackIds.includes(t.id)}
-                          onChange={() => toggleTrackSelection(t.id)}
-                          aria-label={`${t.title} 선택`}
-                        />
-                      </label>
-                      <button
-                        className="card-play"
-                        aria-label={`${t.title} 재생`}
-                        onClick={() =>
-                          void startTrack(
-                            t.id,
-                            results.map((r) => r.id),
-                          )
-                        }
-                      >
-                        <Play size={21} fill="currentColor" />
-                      </button>
-                      <IconButton
-                        label={`${t.title} ${t.favorite ? "좋아요 취소" : "좋아요"}`}
-                        className={`card-heart ${t.favorite ? "liked" : ""}`}
-                        onClick={() => void toggleFavorite(t)}
-                      >
-                        <Heart
-                          size={17}
-                          fill={t.favorite ? "currentColor" : "none"}
-                        />
-                      </IconButton>
-                    </div>
-                    <button
-                      className="card-name"
-                      title="눌러서 재생"
-                      onClick={() =>
-                        void startTrack(
-                          t.id,
-                          results.map((track) => track.id),
-                        )
-                      }
-                    >
-                      <strong>{t.title}</strong>
-                      <span>{t.artist}</span>
-                    </button>
-                    <TrackAnnotations
-                      showLyrics={false}
-                      track={t}
-                      loading={
-                        lyricsLoadingId === t.id ||
-                        lyricsRequests.current.has(t.id)
-                      }
-                      onCheck={() => void loadTrackLyrics(t)}
-                    />
-                    <div className="card-meta">
-                      <span>
-                        {t.bpm
-                          ? `${t.bpmSource === "analysis" ? "≈ " : ""}${t.bpm} BPM`
-                          : "BPM 미확인"}
-                      </span>
-                      <span>{t.genre || t.format}</span>
-                      <IconButton
-                        label={`${t.title} 플레이리스트에 추가`}
-                        onClick={() => openPlaylistComposer([t.id])}
-                      >
-                        <ListPlus size={16} />
-                      </IconButton>
-                      {selectedPlaylist && (
-                        <IconButton
-                          label={`${t.title} 이 플레이리스트에서 빼기`}
-                          className="remove-playlist-track"
-                          onClick={() => void removeFromCurrentPlaylist([t.id])}
-                        >
-                          <Minus size={15} />
-                        </IconButton>
-                      )}
-                      <IconButton
-                        label={`${t.title} 정보 및 편집`}
-                        onClick={() => setEditing(t)}
-                      >
-                        <Ellipsis size={17} />
-                      </IconButton>
-                    </div>
-                  </article>
-                ))}
-              </div>
+              <TrackCollection
+                layout={layout}
+                results={results}
+                currentId={currentId}
+                playing={playing}
+                selectedTrackIds={selectedTrackIds}
+                allVisibleSelected={allVisibleSelected}
+                lyricsLoadingId={lyricsLoadingId}
+                lyricsRequests={lyricsRequests.current}
+                inPlaylist={!!selectedPlaylist}
+                startTrack={startTrack}
+                toggleTrackSelection={toggleTrackSelection}
+                toggleVisibleSelection={toggleVisibleSelection}
+                loadTrackLyrics={loadTrackLyrics}
+                toggleFavorite={toggleFavorite}
+                openPlaylistComposer={openPlaylistComposer}
+                removeFromCurrentPlaylist={removeFromCurrentPlaylist}
+                setEditing={setEditing}
+              />
             )}
             <div className="library-footnote">
               <span>
@@ -2466,7 +1580,6 @@ export default function App() {
         <LyricsPanel
           track={current}
           audio={audioRef.current}
-          position={position}
           loading={
             !!current &&
             (lyricsLoadingId === current.id ||
@@ -2476,315 +1589,29 @@ export default function App() {
           onRetry={() => {
             if (current) void loadTrackLyrics(current);
           }}
-          onSeek={(time) => {
-            const audio = audioRef.current;
-            if (audio && Number.isFinite(audio.duration)) {
-              const target = Math.max(0, Math.min(time, audio.duration));
-              audio.currentTime = target;
-              setPosition(target);
-            }
-          }}
+          onSeek={playback.seekTo}
         />
       )}
       {queueOpen && (
-        <aside className="queue-panel" aria-label="재생 대기열">
-          <div className="queue-heading">
-            <div>
-              <span className="eyebrow">UP NEXT</span>
-              <h2>지금의 플레이리스트</h2>
-            </div>
-            <IconButton label="대기열 닫기" onClick={() => setQueueOpen(false)}>
-              <X size={19} />
-            </IconButton>
-          </div>
-          <p className="queue-description">
-            재생을 시작한 결과 목록 · {queue.length}곡
-          </p>
-          {!queue.length && (
-            <div className="queue-empty">
-              <ListMusic size={30} />
-              <p>
-                음악을 재생하면
-                <br />
-                다음 곡을 여기서 볼 수 있어요.
-              </p>
-            </div>
-          )}
-          <div className="queue-list">
-            {queue.map((id, i) =>
-              tracks.find((t) => t.id === id) ? (
-                <button
-                  className={`queue-track ${currentId === id ? "active" : ""}`}
-                  key={id}
-                  onClick={() => void startTrack(id)}
-                >
-                  <span className="queue-index">
-                    {currentId === id && playing ? (
-                      <AudioLines size={15} />
-                    ) : (
-                      i + 1
-                    )}
-                  </span>
-                  <Cover track={tracks.find((t) => t.id === id)} />
-                  <span>
-                    <strong>{tracks.find((t) => t.id === id)!.title}</strong>
-                    <small>{tracks.find((t) => t.id === id)!.artist}</small>
-                  </span>
-                  {currentId === id && <span className="queue-now">NOW</span>}
-                </button>
-              ) : null,
-            )}
-          </div>
-        </aside>
-      )}
-      <footer
-        className="player"
-        aria-label="음악 플레이어"
-        style={coverColors.style}
-      >
-        <div className="player-track">
-          <button
-            className={`player-cover-tone ${coverColors.enabled ? "is-active" : ""}`}
-            aria-label={
-              coverColors.enabled ? "앨범 색감 끄기" : "앨범 색감 켜기"
-            }
-            aria-pressed={coverColors.enabled}
-            title={`${coverColors.enabled ? "앨범 색감 켜짐 · 클릭하여 끄기" : "앨범 색감 꺼짐 · 클릭하여 켜기"} · 커버가 없으면 테마 색을 유지해요`}
-            onClick={() => coverColors.setEnabled(!coverColors.enabled)}
-          >
-            <Cover track={current} />
-            <span>
-              <svg
-                className="cover-color-palette"
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path d="M12 3a9 9 0 0 0 0 18c1.5 0 2.1-1.6 1.1-2.7-.8-.8-.2-2.3 1.1-2.3H17a5 5 0 0 0 5-5c0-4.5-4.5-8-10-8Z" />
-                <circle cx="7" cy="11" r="1.25" />
-                <circle cx="10" cy="7" r="1.25" />
-                <circle cx="15" cy="7" r="1.25" />
-                <circle cx="18" cy="11" r="1.25" />
-              </svg>
-            </span>
-          </button>
-          <div className="player-track-text">
-            <strong>{current?.title || "당신의 음악을 기다리고 있어요"}</strong>
-            <span>
-              {current?.artist || "좋아하는 음악으로 하루를 채워 보세요"}
-            </span>
-          </div>
-          {current && (
-            <IconButton
-              label={
-                current.favorite ? "현재 곡 좋아요 취소" : "현재 곡 좋아요"
-              }
-              className={current.favorite ? "liked" : ""}
-              onClick={() => void toggleFavorite(current)}
-            >
-              <Heart
-                size={17}
-                fill={current.favorite ? "currentColor" : "none"}
-              />
-            </IconButton>
-          )}
-        </div>
-        <div className="player-center">
-          <div className="playback-controls">
-            <IconButton
-              label={shuffle ? "셔플 끄기" : "셔플 켜기"}
-              aria-pressed={shuffle}
-              className={shuffle ? "enabled" : ""}
-              onClick={() => setShuffle((v) => !v)}
-            >
-              <Shuffle size={16} />
-            </IconButton>
-            <IconButton
-              label="이전 곡"
-              title="이전 곡 · Ctrl/Cmd + ←"
-              disabled={!current}
-              onClick={() => {
-                if (position > 3 && audioRef.current)
-                  audioRef.current.currentTime = 0;
-                else next(-1);
-              }}
-            >
-              <SkipBack size={19} fill="currentColor" />
-            </IconButton>
-            <button
-              className="main-play"
-              aria-label={playing ? "일시 정지" : "재생"}
-              title="Space · 재생/일시정지"
-              onClick={togglePlayback}
-              disabled={!current && !results.length}
-            >
-              {playing ? (
-                <Pause size={19} fill="currentColor" />
-              ) : (
-                <Play size={19} fill="currentColor" />
-              )}
-            </button>
-            <IconButton
-              label="다음 곡"
-              title="다음 곡 · Ctrl/Cmd + →"
-              disabled={!current}
-              onClick={() => next()}
-            >
-              <SkipForward size={19} fill="currentColor" />
-            </IconButton>
-            <IconButton
-              label={
-                repeat === 0
-                  ? "전체 반복 켜기"
-                  : repeat === 1
-                    ? "한 곡 반복 켜기"
-                    : "반복 끄기"
-              }
-              aria-pressed={repeat > 0}
-              className={repeat ? "enabled" : ""}
-              onClick={() => setRepeat((v) => ((v + 1) % 3) as 0 | 1 | 2)}
-            >
-              {repeat === 2 ? <Repeat1 size={16} /> : <Repeat size={16} />}
-            </IconButton>
-          </div>
-          <div className="progress-control">
-            <PlaybackSpeed
-              rate={playbackRate}
-              onChange={setPlaybackRate}
-              sleepActive={!!sleepDeadline}
-              sleepSeconds={sleepSeconds}
-              onSleep={setSleepTimer}
-              loop={segmentLoop}
-              onLoop={applySegmentLoop}
-              onClearLoop={() => {
-                segmentLoopRef.current = null;
-                setSegmentLoop(null);
-              }}
-              trackId={current?.id}
-              duration={duration}
-              getPosition={() => audioRef.current?.currentTime ?? 0}
-            />
-            <span>{formatTime(position)}</span>
-            <input
-              aria-label="재생 위치"
-              title="←/→ · 5초 이동"
-              type="range"
-              min="0"
-              max={duration || 1}
-              step="0.1"
-              value={Math.min(position, duration || 1)}
-              onChange={seek}
-              disabled={!current || !duration}
-              style={
-                {
-                  "--progress": `${duration ? (position / duration) * 100 : 0}%`,
-                } as React.CSSProperties
-              }
-            />
-            <span>{formatTime(duration)}</span>
-          </div>
-        </div>
-        <div className="player-right">
-          <span className="player-bpm">
-            {current?.bpm ? (
-              <>
-                <Activity size={13} />
-                {current.bpm}
-                <small>BPM</small>
-              </>
-            ) : null}
-          </span>
-          <IconButton
-            label={muted ? "음소거 해제" : "음소거"}
-            onClick={() => setMuted((v) => !v)}
-          >
-            {muted || !volume ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </IconButton>
-          <div className="volume-control">
-            <span className="volume-value" aria-hidden="true">
-              {muted ? 0 : Math.round(volume * 100)}%
-            </span>
-            <input
-              className="volume-slider"
-              type="range"
-              aria-label="볼륨"
-              aria-valuetext={`${muted ? 0 : Math.round(volume * 100)}%`}
-              min="0"
-              max="1"
-              step="0.01"
-              value={muted ? 0 : volume}
-              onChange={(e) => {
-                setVolume(Number(e.target.value));
-                setMuted(false);
-              }}
-              style={
-                {
-                  "--progress": `${muted ? 0 : volume * 100}%`,
-                } as React.CSSProperties
-              }
-            />
-          </div>
-          <span className="player-divider" />
-          <IconButton
-            label="가사 보기"
-            className={`lyrics-toggle ${lyricsOpen ? "enabled" : ""}`}
-            aria-pressed={lyricsOpen}
-            onClick={() => {
-              setLyricsOpen((value) => !value);
-              setQueueOpen(false);
-            }}
-          >
-            <LyricsIcon size={21} />
-          </IconButton>
-          <IconButton
-            label="재생 대기열"
-            className={queueOpen ? "enabled" : ""}
-            aria-pressed={queueOpen}
-            onClick={() => {
-              setQueueOpen((v) => !v);
-              setLyricsOpen(false);
-            }}
-          >
-            <ListMusic size={20} />
-          </IconButton>
-        </div>
-        <PlayerWaveform
-          track={current}
+        <QueuePanel
+          queue={queue}
+          tracks={tracks}
+          currentId={currentId}
           playing={playing}
-          position={position}
-          volume={volume}
-          muted={muted}
-          audio={getAudioElement}
+          onClose={() => setQueueOpen(false)}
+          onPlay={startTrack}
         />
-      </footer>
-      <audio
-        ref={audioRef}
-        onPlay={() => setPlaying(true)}
-        onPlaying={() => void recordPlayback()}
-        onPause={() => setPlaying(false)}
-        onTimeUpdate={() => setPosition(audioRef.current?.currentTime || 0)}
-        onDurationChange={() => {
-          const audio = audioRef.current;
-          const d = audio?.duration;
-          if (d && Number.isFinite(d)) {
-            setDuration(d);
-            const track = tracksRef.current.find(
-              (t) => t.id === audio?.dataset.trackId,
-            );
-            if (track && Math.abs(track.duration - d) > 0.5) {
-              void saveTrack({ ...track, duration: d });
-            }
-          }
-        }}
-        onEnded={handleEnded}
-        onError={() => {
-          setPlaying(false);
-          if (audioRef.current?.getAttribute("src"))
-            notify(
-              "이 음악을 재생할 수 없습니다. 지원 형식이나 링크 서버의 접근 권한을 확인해 주세요.",
-            );
-        }}
+      )}
+      <Player
+        playback={playback}
+        current={current}
+        theme={theme}
+        hasResults={results.length > 0}
+        lyricsOpen={lyricsOpen}
+        queueOpen={queueOpen}
+        onFavorite={(track) => void toggleFavorite(track)}
+        setLyricsOpen={setLyricsOpen}
+        setQueueOpen={setQueueOpen}
       />
       {modal === "theme" && (
         <Dialog
@@ -2922,17 +1749,18 @@ export default function App() {
                 ? " · 현재 화면에만 적용됩니다. 설정을 저장할 수 없어요."
                 : " · 다음 방문에도 기억할게요."}
             </p>
-            {pantoneSource && (
+            {pantoneSource?.map((source) => (
               <a
+                key={source.url}
                 className="pantone-source"
-                href={pantoneSource.url}
+                href={source.url}
                 target="_blank"
                 rel="noreferrer"
               >
-                {pantoneSource.year} 팬톤 올해의 컬러 · {pantoneSource.name}
+                {source.label}
                 <ExternalLink size={12} />
               </a>
-            )}
+            ))}
           </div>
           <div
             role="tabpanel"
@@ -3457,18 +2285,19 @@ export default function App() {
               const bpmString = String(data.get("bpm")).trim();
               const yearString = String(data.get("year")).trim();
               const bpm = bpmString ? Number(bpmString) : undefined;
-              const stored =
-                tracksRef.current.find((t) => t.id === editing.id) ?? editing;
               const baseline =
                 resetMetadataDraft?.id === editing.id
                   ? resetMetadataDraft.info
                   : undefined;
-              const latest = baseline
-                ? restoreTrackInfo(stored, baseline)
-                : stored;
               const bpmChanged = bpm !== editing.bpm;
-              const updated = {
-                ...latest,
+              const updated: TrackPatch = {
+                ...(baseline
+                  ? {
+                      ...baseline,
+                      initialInfo: baseline,
+                      bpmRepairPending: false,
+                    }
+                  : {}),
                 title: String(data.get("title")).trim(),
                 artist:
                   String(data.get("artist")).trim() || "알 수 없는 아티스트",
@@ -3476,15 +2305,15 @@ export default function App() {
                 genre: String(data.get("genre")).trim(),
                 tags: normalizeTags(String(data.get("tags") ?? "")),
                 year: yearString ? Number(yearString) : undefined,
-                bpm: bpmChanged ? bpm : latest.bpm,
-                bpmSource: bpmChanged
-                  ? bpm
-                    ? ("manual" as const)
-                    : undefined
-                  : latest.bpmSource,
-                bpmRepairPending: bpmChanged ? false : latest.bpmRepairPending,
+                ...(bpmChanged
+                  ? {
+                      bpm,
+                      bpmSource: bpm ? ("manual" as const) : undefined,
+                      bpmRepairPending: false,
+                    }
+                  : {}),
               };
-              if (await saveTrack(updated)) {
+              if (await persistTrack(storage.patchTrack(editing.id, updated))) {
                 setEditing(null);
                 notify("음악 정보를 저장했어요.");
               }

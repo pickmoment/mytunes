@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAudioPosition } from "./useAudioPosition";
 import type { CSSProperties } from "react";
 import {
   AudioLines,
@@ -45,7 +46,6 @@ function readPreferences() {
 export default function LyricsPanel({
   track,
   audio,
-  position,
   loading,
   onClose,
   onRetry,
@@ -53,12 +53,13 @@ export default function LyricsPanel({
 }: {
   track?: Track;
   audio: HTMLAudioElement | null;
-  position: number;
   loading: boolean;
   onClose: () => void;
   onRetry: () => void;
   onSeek: (time: number) => void;
 }) {
+  const getAudio = useCallback(() => audio, [audio]);
+  const position = useAudioPosition(getAudio);
   const [follow, setFollow] = useState(true);
   const [preferences, setPreferences] = useState(readPreferences);
   const [settingsOpen, setSettingsOpen] = useState(false);

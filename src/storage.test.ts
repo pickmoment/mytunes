@@ -1,0 +1,239 @@
+import { IDBFactory, IDBDatabase } from "fake-indexeddb";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Track } from "./types";
+
+const song = (id = "song"): Track => ({
+  id,
+  title: "Original",
+  artist: "Artist",
+  album: "Album",
+  genre: "Jazz",
+  duration: 90,
+  source: "local",
+  blob: new Blob(["original audio"]),
+  format: "MP3",
+  size: 14,
+  favorite: false,
+  addedAt: 1,
+  analysis: "pending",
+  initialInfo: {
+    title: "Original",
+    artist: "Artist",
+    album: "Album",
+    genre: "Jazz",
+    analysis: "pending",
+  },
+});
+let storage: typeof import("./storage").storage;
+beforeEach(async () => {
+  vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  storage = (await import("./storage")).storage;
+});
+
+describe("track transactions", () => {
+  it("retains independent changes when metadata, favorite, lyrics and analysis overlap", async () => {
+    await storage.addTrack(song());
+    await Promise.all([
+      storage.patchTrack("song", {
+        title: "Edited",
+        tags: ["Walk"],
+        bpm: 135,
+        bpmSource: "manual",
+      }),
+      storage.toggleFavorite("song"),
+      storage.patchTrack("song", {
+        lyrics: { text: "Lyrics", lines: [] },
+        lyricsStatus: "found",
+      }),
+      storage.completeAnalysis("song", {
+        duration: 91,
+        bpm: 110,
+        bpmSource: "analysis",
+        analysis: "done",
+      }),
+      storage.recordPlay("song"),
+    ]);
+    expect((await storage.tracks())[0]).toMatchObject({
+      title: "Edited",
+      tags: ["Walk"],
+      favorite: true,
+      bpm: 135,
+      bpmSource: "manual",
+      duration: 91,
+      playCount: 1,
+      lyrics: { text: "Lyrics" },
+      initialInfo: { title: "Original", bpm: 110, bpmSource: "analysis" },
+    });
+  });
+
+  it("does not resurrect a track when pending work finishes after deletion", async () => {
+    await storage.addTrack(song());
+    await storage.deleteTrack("song");
+    expect(
+      await storage.patchTrack("song", { title: "Late edit" }),
+    ).toBeUndefined();
+    expect(
+      await storage.completeAnalysis("song", {
+        duration: 91,
+        bpm: 110,
+        analysis: "done",
+      }),
+    ).toBeUndefined();
+    expect(await storage.toggleFavorite("song")).toBeUndefined();
+    expect(await storage.tracks()).toEqual([]);
+  });
+
+  it("toggles the current stored favorite twice instead of reusing a stale snapshot", async () => {
+    await storage.addTrack(song());
+    await Promise.all([
+      storage.toggleFavorite("song"),
+      storage.toggleFavorite("song"),
+    ]);
+    expect((await storage.tracks())[0].favorite).toBe(false);
+  });
+
+  it("never replaces an existing track through insertion", async () => {
+    await storage.addTrack(song());
+    await expect(
+      storage.addTrack({ ...song(), title: "Replacement" }),
+    ).rejects.toBeTruthy();
+    expect((await storage.tracks())[0].title).toBe("Original");
+  });
+
+  it("does not restore a play count reset when other fields are saved", async () => {
+    await storage.addTrack({ ...song(), playCount: 20 });
+    await Promise.all([
+      storage.resetPlayCounts(["song"]),
+      storage.patchTrack("song", { title: "Edited" }),
+    ]);
+    expect((await storage.tracks())[0]).toMatchObject({
+      title: "Edited",
+      playCount: 0,
+    });
+  });
+});
+
+function openDatabase(version?: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("mytunes-library", version);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("tracks", { keyPath: "id" });
+      request.result.createObjectStore("playlists", { keyPath: "id" });
+    };
+  });
+}
+async function rawRecords(store: string): Promise<Record<string, unknown>[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store);
+    const request = tx.objectStore(store).getAll();
+    tx.oncomplete = () => {
+      db.close();
+      resolve(request.result);
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+describe("separate file and history stores", () => {
+  it("migrates version 1 without losing files, metadata, history or playlists", async () => {
+    const legacy = {
+      ...song(),
+      playCount: 12,
+      playCountResetAt: 3,
+      lastPlayedAt: 123,
+      recentRemovedAt: 100,
+    };
+    const playlist = {
+      id: "list",
+      name: "Favorites",
+      trackIds: [legacy.id],
+      order: 0,
+    };
+    const db = await openDatabase(1);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["tracks", "playlists"], "readwrite");
+      tx.objectStore("tracks").add(legacy);
+      tx.objectStore("playlists").add(playlist);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    const [restored] = await storage.tracks();
+    expect(restored).toMatchObject({
+      title: legacy.title,
+      playCount: 12,
+      playCountResetAt: 3,
+      lastPlayedAt: 123,
+      recentRemovedAt: 100,
+      initialInfo: legacy.initialInfo,
+    });
+    expect(restored.blob).toBeUndefined();
+    expect(await (await storage.blob(legacy.id))?.text()).toBe(
+      "original audio",
+    );
+    expect(await storage.playlists()).toEqual([playlist]);
+    const [metadata] = await rawRecords("tracks");
+    expect(metadata).not.toHaveProperty("blob");
+    expect(metadata).not.toHaveProperty("playCount");
+    expect(metadata).not.toHaveProperty("lastPlayedAt");
+    expect(await rawRecords("listeningHistory")).toEqual([
+      {
+        id: "song",
+        playCount: 12,
+        playCountResetAt: 3,
+        lastPlayedAt: 123,
+        recentRemovedAt: 100,
+      },
+    ]);
+  });
+
+  it("reads and writes only the small history store for a play", async () => {
+    await storage.addTrack(song());
+    const spy = vi.spyOn(IDBDatabase.prototype, "transaction");
+    try {
+      const result = await storage.recordPlay("song");
+      expect(spy.mock.calls.map((args) => args[0])).toEqual([
+        "listeningHistory",
+      ]);
+      expect(result[0]).toMatchObject({ id: "song", playCount: 1 });
+      expect(result[0]).not.toHaveProperty("title");
+      expect(result[0]).not.toHaveProperty("blob");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("retains the audio file through metadata changes and deletes all stores together", async () => {
+    await storage.addTrack(song());
+    await storage.patchTrack("song", { title: "Edited" });
+    expect(await (await storage.blob("song"))?.text()).toBe("original audio");
+    await storage.deleteTrack("song");
+    expect(await storage.blob("song")).toBeUndefined();
+    expect(await rawRecords("listeningHistory")).toEqual([]);
+    expect(await storage.tracks()).toEqual([]);
+  });
+
+  it("preserves recent removal and count reset independently", async () => {
+    await storage.addTrack(song());
+    await storage.recordPlay("song");
+    await storage.removeRecent(["song"]);
+    const [removed] = await storage.tracks();
+    expect(removed.recentRemovedAt).toBe(removed.lastPlayedAt);
+    expect(removed.playCount).toBe(1);
+    await storage.resetPlayCounts(["song"]);
+    const [reset] = await storage.tracks();
+    expect(reset.playCount).toBe(0);
+    expect(reset.recentRemovedAt).toBe(removed.recentRemovedAt);
+    await storage.recordPlay("song");
+    const [played] = await storage.tracks();
+    expect(played.playCount).toBe(1);
+    expect(played.recentRemovedAt).toBeUndefined();
+  });
+});

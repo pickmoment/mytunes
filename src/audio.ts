@@ -3,6 +3,13 @@ import type { Track } from "./types";
 import { clearInvalidBpm, isPlausibleBpm } from "./bpm-policy";
 import { extractEmbeddedLyrics, LYRICS_VERSION } from "./lyrics";
 import { captureTrackInfo } from "./track-info";
+import { storage } from "./storage";
+
+export async function resolveAudioBlob(track: Track): Promise<Blob | undefined> {
+  if (track.blob) return track.blob;
+  if (track.source === "local") return storage.blob(track.id);
+  return track.url ? fetchAudio(track.url) : undefined;
+}
 const toBase64 = (bytes: Uint8Array) => {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -78,8 +85,7 @@ export async function readTrack(
 export async function readInitialTrackInfo(track: Track) {
   if (track.initialInfo && track.initialInfo.analysis !== "pending")
     return track.initialInfo;
-  const blob =
-    track.blob ?? (track.url ? await fetchAudio(track.url) : undefined);
+  const blob = await resolveAudioBlob(track);
   if (!blob) throw new Error("원본 음악 파일을 찾을 수 없습니다.");
   let name = track.fileName || (blob instanceof File ? blob.name : "");
   if (!name && track.url) {

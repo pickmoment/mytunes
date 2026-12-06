@@ -1,19 +1,151 @@
-import type { Playlist, Track } from "./types";
+import type { ListeningHistory, Playlist, Track } from "./types";
 import { appendTracks, orderPlaylists, removeTracks } from "./playlists";
 import { getPlayCount } from "./library";
 import { changeTags } from "./tags";
-import { enforceRecentLimit, mergePlayCounts } from "./listening-history";
-let connection: Promise<IDBDatabase>;
+import { enforceRecentLimit } from "./listening-history";
+import { clearInvalidBpm } from "./bpm-policy";
+import {
+  applyAnalysis,
+  type AnalysisResult,
+  type TrackPatch,
+} from "./track-updates";
+// Files, metadata and history have different access patterns. Keep large binary data
+// out of metadata edits and read only the small history store when playback starts.
+function splitTrack(track: Track) {
+  const {
+    blob,
+    playCount,
+    playCountResetAt,
+    lastPlayedAt,
+    recentRemovedAt,
+    ...metadata
+  } = track;
+  return {
+    metadata,
+    history: {
+      id: track.id,
+      playCount,
+      playCountResetAt,
+      lastPlayedAt,
+      recentRemovedAt,
+    },
+    blob,
+  };
+}
+let connection: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
-  return (connection ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open("mytunes-library", 1);
+  return (connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("mytunes-library", 2);
+    let failed = false;
     request.onupgradeneeded = () => {
-      request.result.createObjectStore("tracks", { keyPath: "id" });
-      request.result.createObjectStore("playlists", { keyPath: "id" });
+      const db = request.result;
+      if (!db.objectStoreNames.contains("tracks"))
+        db.createObjectStore("tracks", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("playlists"))
+        db.createObjectStore("playlists", { keyPath: "id" });
+      db.createObjectStore("audioBlobs", { keyPath: "id" });
+      db.createObjectStore("listeningHistory", { keyPath: "id" });
+      const tx = request.transaction!;
+      // The versionchange transaction moves each legacy record atomically. If any
+      // write fails, IndexedDB rolls back the schema and all original records.
+      const cursor = tx.objectStore("tracks").openCursor();
+      cursor.onsuccess = () => {
+        const entry = cursor.result;
+        if (!entry) return;
+        const { metadata, history, blob } = splitTrack(entry.value as Track);
+        if (blob) tx.objectStore("audioBlobs").put({ id: metadata.id, blob });
+        tx.objectStore("listeningHistory").put(history);
+        entry.update(metadata);
+        entry.continue();
+      };
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      if (failed) {
+        db.close();
+        return;
+      }
+      db.onversionchange = () => {
+        db.close();
+        connection = undefined;
+      };
+      resolve(db);
+    };
+    request.onblocked = () => {
+      failed = true;
+      reject(new Error("다른 탭의 mytunes를 닫은 뒤 새로고침해 주세요."));
+    };
     request.onerror = () => reject(request.error);
+  }).catch((error) => {
+    connection = undefined;
+    throw error;
   }));
+}
+function transactionError(tx: IDBTransaction) {
+  return tx.error ?? new Error("저장 작업을 완료하지 못했습니다.");
+}
+async function addTrack(track: Track): Promise<Track> {
+  const db = await database();
+  const { metadata, history, blob } = splitTrack(track);
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(
+      ["tracks", "audioBlobs", "listeningHistory"],
+      "readwrite",
+    );
+    tx.objectStore("tracks").add(metadata);
+    tx.objectStore("listeningHistory").add(history);
+    if (blob) tx.objectStore("audioBlobs").add({ id: track.id, blob });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+  return { ...metadata, ...history };
+}
+async function deleteTrack(id: string): Promise<void> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(
+      ["tracks", "audioBlobs", "listeningHistory"],
+      "readwrite",
+    );
+    for (const store of ["tracks", "audioBlobs", "listeningHistory"])
+      tx.objectStore(store).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+}
+async function loadTracks(): Promise<Track[]> {
+  await changeListeningHistory((history) => history);
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["tracks", "listeningHistory"]);
+    const metadata = tx.objectStore("tracks").getAll();
+    const history = tx.objectStore("listeningHistory").getAll();
+    tx.oncomplete = () => {
+      const byId = new Map<string, ListeningHistory>(
+        history.result.map((entry: ListeningHistory) => [entry.id, entry]),
+      );
+      resolve(
+        metadata.result.map((track: Track) => ({
+          ...track,
+          ...byId.get(track.id),
+        })),
+      );
+    };
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+}
+async function loadBlob(id: string): Promise<Blob | undefined> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("audioBlobs");
+    const request = tx.objectStore("audioBlobs").get(id);
+    tx.oncomplete = () => resolve(request.result?.blob);
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
 }
 async function write(store: string, operation: (s: IDBObjectStore) => void) {
   const db = await database();
@@ -21,7 +153,7 @@ async function write(store: string, operation: (s: IDBObjectStore) => void) {
     const tx = db.transaction(store, "readwrite");
     operation(tx.objectStore(store));
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = () => reject(transactionError(tx));
     tx.onabort = () =>
       reject(tx.error ?? new Error("저장 작업이 취소되었습니다."));
   });
@@ -63,7 +195,7 @@ async function changePlaylist(
         store.put(playlist);
       };
       tx.oncomplete = () => resolve(result);
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(transactionError(tx));
       tx.onabort = () =>
         reject(
           missing ? new Error("플레이리스트를 찾을 수 없습니다.") : tx.error,
@@ -73,21 +205,25 @@ async function changePlaylist(
 }
 async function updateTrack(
   id: string,
-  change: (previous: Track | undefined) => Track | undefined,
+  change: (previous: Track) => Track,
 ): Promise<Track | undefined> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("tracks", "readwrite");
+    const tx = db.transaction(["tracks", "listeningHistory"], "readwrite");
     const store = tx.objectStore("tracks");
     const request = store.get(id);
+    const history = tx.objectStore("listeningHistory").get(id);
     let result: Track | undefined;
-    request.onsuccess = () => {
-      result = change(request.result);
-      if (result) store.put(result);
+    // Both requests were queued in this transaction; history runs after metadata.
+    history.onsuccess = () => {
+      if (!request.result) return;
+      const previous = { ...request.result, ...history.result } as Track;
+      result = change(previous);
+      store.put(splitTrack(result).metadata);
     };
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
   });
 }
 async function savePlaylistOrder(ids: string[]): Promise<Playlist[]> {
@@ -111,8 +247,8 @@ async function savePlaylistOrder(ids: string[]): Promise<Playlist[]> {
       result.forEach((playlist) => store.put(playlist));
     };
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
   });
 }
 async function loadPlaylists(): Promise<Playlist[]> {
@@ -121,39 +257,43 @@ async function loadPlaylists(): Promise<Playlist[]> {
     ? savePlaylistOrder(playlists.map((playlist) => playlist.id))
     : playlists;
 }
-async function changeListeningHistory(change: (tracks: Track[]) => Track[]) {
+async function changeListeningHistory(
+  change: (tracks: ListeningHistory[]) => ListeningHistory[],
+) {
   const db = await database();
-  return new Promise<Track[]>((resolve, reject) => {
-    const tx = db.transaction("tracks", "readwrite");
-    const store = tx.objectStore("tracks");
+  return new Promise<ListeningHistory[]>((resolve, reject) => {
+    const tx = db.transaction("listeningHistory", "readwrite");
+    const store = tx.objectStore("listeningHistory");
     const request = store.getAll();
-    let result: Track[] = [];
+    let result: ListeningHistory[] = [];
     request.onsuccess = () => {
-      const previous = request.result as Track[];
+      const previous = request.result as ListeningHistory[];
       result = enforceRecentLimit(change(previous));
       const byId = new Map(previous.map((track) => [track.id, track]));
       for (const track of result)
         if (track !== byId.get(track.id)) store.put(track);
     };
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
   });
 }
 export const storage = {
-  tracks: () => changeListeningHistory((tracks) => tracks),
+  tracks: loadTracks,
+  blob: loadBlob,
   playlists: loadPlaylists,
-  saveTrack: async (track: Track): Promise<Track> =>
-    (await updateTrack(track.id, (previous) => ({
-      ...track,
-      ...mergePlayCounts(track, previous ?? {}),
-      recentRemovedAt: previous
-        ? previous.recentRemovedAt
-        : track.recentRemovedAt,
-      lastPlayedAt:
-        Math.max(track.lastPlayedAt || 0, previous?.lastPlayedAt || 0) ||
-        undefined,
-    })))!,
+  addTrack,
+  patchTrack: (id: string, patch: TrackPatch) =>
+    updateTrack(id, (previous) => ({ ...previous, ...patch })),
+  toggleFavorite: (id: string) =>
+    updateTrack(id, (previous) => ({
+      ...previous,
+      favorite: !previous.favorite,
+    })),
+  repairBpm: (id: string) =>
+    updateTrack(id, (previous) => clearInvalidBpm(previous)),
+  completeAnalysis: (id: string, result: AnalysisResult) =>
+    updateTrack(id, (previous) => applyAnalysis(previous, result)),
   recordPlay: (id: string) =>
     changeListeningHistory((tracks) =>
       tracks.map((previous) =>
@@ -195,14 +335,13 @@ export const storage = {
     );
   },
   updateTags: (id: string, tags: string[], action: "add" | "remove") =>
-    updateTrack(id, (previous) =>
-      previous
-        ? { ...previous, tags: changeTags(previous.tags, tags, action) }
-        : undefined,
-    ),
+    updateTrack(id, (previous) => ({
+      ...previous,
+      tags: changeTags(previous.tags, tags, action),
+    })),
   savePlaylist: (playlist: Playlist) =>
     write("playlists", (s) => s.put(playlist)),
-  deleteTrack: (id: string) => write("tracks", (s) => s.delete(id)),
+  deleteTrack,
   deletePlaylist: (id: string) => write("playlists", (s) => s.delete(id)),
   addToPlaylist: (id: string, ids: string[]) =>
     changePlaylist(id, (playlist) => appendTracks(playlist, ids)),

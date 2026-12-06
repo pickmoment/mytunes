@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Track } from "./types";
-import { fetchAudio } from "./audio";
+import { resolveAudioBlob } from "./audio";
 import { analyzeGroove, recentPulses } from "./groove";
 import type { Groove } from "./groove";
 import { drawFountain } from "./fountain";
@@ -15,8 +15,7 @@ type Waveform = Groove & { stereo?: [Groove, Groove] };
 const cache = new Map<string, Promise<Waveform>>();
 
 async function decodeWaveform(track: Track): Promise<Waveform> {
-  const blob =
-    track.blob ?? (track.url ? await fetchAudio(track.url) : undefined);
+  const blob = await resolveAudioBlob(track);
   if (!blob || blob.size > 100 * 1024 * 1024)
     throw new Error("Waveform unavailable");
   // Decode only: never reroute the player, so CORS-restricted links remain audible.

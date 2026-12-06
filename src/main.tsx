@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import "./player.css";
 import "./themes.css";
 import "./typography.css";
 import "./playlist-ui.css";

@@ -42,6 +42,10 @@ export type InitialTrackInfo = Pick<
   | "analysis"
   | "note"
 >;
+export type ListeningHistory = Pick<
+  Track,
+  "id" | "playCount" | "playCountResetAt" | "lastPlayedAt" | "recentRemovedAt"
+>;
 export interface LyricLine {
   time: number;
   text: string;

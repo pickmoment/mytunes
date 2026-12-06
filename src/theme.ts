@@ -1,8 +1,17 @@
 export const THEME_STORAGE_KEY = "mytunes-theme";
 
+// Screen approximations of the Pantone TCX references used in paired themes.
+const pantoneColors = {
+  sandDollar: { name: "Sand Dollar", code: "13-1106", hex: "#decdbe" },
+  cloudDancer: { name: "Cloud Dancer", code: "11-4201", hex: "#f0eee9" },
+  marsala: { name: "Marsala", code: "18-1438", hex: "#955251" },
+  paleBanana: { name: "Pale Banana", code: "12-0824", hex: "#fae199" },
+} as const;
+
 export const themes = [
   {
     id: "dark",
+    scheme: "dark",
     name: "다크",
     english: "Original",
     description: "음악에 집중하고 싶은 순간",
@@ -12,6 +21,7 @@ export const themes = [
   },
   {
     id: "light",
+    scheme: "light",
     name: "라이트",
     english: "Daylight",
     description: "햇살처럼 가볍고 산뜻하게",
@@ -21,6 +31,7 @@ export const themes = [
   },
   {
     id: "cloud-dancer",
+    scheme: "light",
     name: "클라우드 댄서",
     english: "Pantone 2026",
     description: "PANTONE 11-4201 · 고요한 오프화이트",
@@ -30,6 +41,7 @@ export const themes = [
   },
   {
     id: "aqua-splash",
+    scheme: "light",
     name: "아쿠아 스플래시",
     english: "Pantone 2027",
     description: "PANTONE 14-4812 · 맑고 청량한 블루그린",
@@ -37,21 +49,73 @@ export const themes = [
     surface: "#85ced1",
     accent: "#206a70",
   },
+  {
+    id: "sand-dollar-cloud-dancer",
+    scheme: "light",
+    name: "샌드 · 클라우드",
+    english: "Sand Dollar / Cloud Dancer",
+    description: "따뜻한 모래빛 바탕에 부드러운 오프화이트",
+    background: pantoneColors.sandDollar.hex,
+    surface: "#e9ddd2",
+    accent: pantoneColors.cloudDancer.hex,
+  },
+  {
+    id: "sand-dollar-marsala",
+    scheme: "light",
+    name: "샌드 · 마르살라",
+    english: "Sand Dollar / Marsala",
+    description: "따뜻한 모래빛 바탕에 깊이 있는 와인빛",
+    background: pantoneColors.sandDollar.hex,
+    surface: "#e9ddd2",
+    accent: pantoneColors.marsala.hex,
+  },
+  {
+    id: "cloud-dancer-pale-banana",
+    scheme: "light",
+    name: "클라우드 · 바나나",
+    english: "Cloud Dancer / Pale Banana",
+    description: "고요한 오프화이트 바탕에 은은한 바나나빛",
+    background: pantoneColors.cloudDancer.hex,
+    surface: "#fffdf7",
+    accent: pantoneColors.paleBanana.hex,
+  },
 ] as const;
 export type ThemeId = (typeof themes)[number]["id"];
+function colorSource(
+  color: (typeof pantoneColors)[keyof typeof pantoneColors],
+) {
+  return {
+    label: `PANTONE ${color.code} TCX · ${color.name}`,
+    url: `https://www.pantone.com/color-finder/${color.code}-TCX`,
+  };
+}
 export const pantoneSources: Partial<
-  Record<ThemeId, { year: number; name: string; url: string }>
+  Record<ThemeId, { label: string; url: string }[]>
 > = {
-  "cloud-dancer": {
-    year: 2026,
-    name: "Cloud Dancer",
-    url: "https://www.pantone.com/color-of-the-year/2026",
-  },
-  "aqua-splash": {
-    year: 2027,
-    name: "Aqua Splash",
-    url: "https://www.pantone.com/color-of-the-year/2027",
-  },
+  "cloud-dancer": [
+    {
+      label: "2026 팬톤 올해의 컬러 · Cloud Dancer",
+      url: "https://www.pantone.com/color-of-the-year/2026",
+    },
+  ],
+  "aqua-splash": [
+    {
+      label: "2027 팬톤 올해의 컬러 · Aqua Splash",
+      url: "https://www.pantone.com/color-of-the-year/2027",
+    },
+  ],
+  "sand-dollar-cloud-dancer": [
+    colorSource(pantoneColors.sandDollar),
+    colorSource(pantoneColors.cloudDancer),
+  ],
+  "sand-dollar-marsala": [
+    colorSource(pantoneColors.sandDollar),
+    colorSource(pantoneColors.marsala),
+  ],
+  "cloud-dancer-pale-banana": [
+    colorSource(pantoneColors.cloudDancer),
+    colorSource(pantoneColors.paleBanana),
+  ],
 };
 
 export function parseTheme(value: string | null): ThemeId {
@@ -65,9 +129,7 @@ export function readTheme(): ThemeId {
   }
 }
 export function isLightTheme(theme: ThemeId): boolean {
-  return (
-    theme === "light" || theme === "cloud-dancer" || theme === "aqua-splash"
-  );
+  return themes.find((option) => option.id === theme)?.scheme === "light";
 }
 export function applyTheme(theme: ThemeId): void {
   document.documentElement.dataset.theme = theme;
