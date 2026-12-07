@@ -6,11 +6,12 @@ import type { LibraryView } from "./useLibraryView";
 
 type LibraryToolbarProps = Pick<LibraryView,
   "filters" | "updateFilter" | "resetFilters" | "sort" | "setSort" |
+  "sortDirection" | "setSortDirection" |
   "showFilters" | "setShowFilters" | "activeFilters" | "baseTracks" | "availableTags"
 > & { searchRef: RefObject<HTMLInputElement | null>; onExportLinks: () => void };
 
 export default function LibraryToolbar({
-  filters, updateFilter, resetFilters, sort, setSort, showFilters, setShowFilters,
+  filters, updateFilter, resetFilters, sort, setSort, sortDirection, setSortDirection, showFilters, setShowFilters,
   activeFilters, baseTracks, availableTags, searchRef, onExportLinks,
 }: LibraryToolbarProps) {
   return (
@@ -40,7 +41,8 @@ export default function LibraryToolbar({
             <span className="filter-count">{activeFilters}</span>
           )}
         </button>
-        <SortMenu value={sort} onChange={setSort} />
+        <SortMenu value={sort} onChange={setSort} direction={sortDirection}
+          onDirectionChange={() => setSortDirection((previous) => previous === "asc" ? "desc" : "asc")} />
       </div>
       {showFilters && (
         <div className="filter-panel">

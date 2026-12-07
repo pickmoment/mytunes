@@ -37,6 +37,10 @@ export function usePlayback({
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(savedSession?.volume ?? 0.7);
   const [muted, setMuted] = useState(savedSession?.muted ?? false);
+  function adjustVolume(delta: number) {
+    setVolume((previous) => Math.max(0, Math.min(1, Math.round((previous + delta) * 100) / 100)));
+    setMuted(false);
+  }
   const [shuffle, setShuffle] = useState(savedSession?.shuffle ?? false);
   const [repeat, setRepeat] = useState<0 | 1 | 2>(savedSession?.repeat ?? 0);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -398,6 +402,7 @@ export function usePlayback({
     duration,
     volume,
     setVolume,
+    adjustVolume,
     muted,
     setMuted,
     shuffle,

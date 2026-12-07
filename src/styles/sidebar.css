@@ -126,6 +126,37 @@
   margin-top: auto;
   padding: 20px 0 16px;
 }
+.sidebar-appearance {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 10px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  text-align: left;
+  font-size: 11px;
+}
+.sidebar-appearance:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.sidebar-appearance > svg:first-child {
+  color: var(--accent-text, var(--accent));
+}
+.sidebar-appearance > svg:last-child {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.sidebar-appearance small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
 .local-note {
   margin: 0 11px 18px;
   color: #97a18d;

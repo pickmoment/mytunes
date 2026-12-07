@@ -81,3 +81,4 @@ export interface Filters {
 }
 export type Sort =
   "added" | "title" | "artist" | "bpm" | "duration" | "plays" | "played";
+export type SortDirection = "asc" | "desc";

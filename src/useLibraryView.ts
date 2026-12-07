@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import type { Filters, Playlist, Sort, Track } from "./types";
-import { emptyFilters, filterTracks } from "./library";
+import type { Filters, Playlist, Sort, SortDirection, Track } from "./types";
+import { defaultSortDirection, emptyFilters, filterTracks } from "./library";
 import { getRecentTracks } from "./listening-history";
 import { normalizeTags } from "./tags";
 
@@ -11,7 +11,14 @@ export function useLibraryView(
 ) {
   const [view, setView] = useState("library");
   const [filters, setFilters] = useState<Filters>({ ...emptyFilters });
-  const [sort, setSort] = useState<Sort>("added");
+  const [sort, setSortValue] = useState<Sort>("added");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  function setSort(nextSort: Sort) {
+    if (nextSort !== sort) {
+      setSortValue(nextSort);
+      setSortDirection(defaultSortDirection(nextSort));
+    }
+  }
   const [layout, setLayout] = useState<"list" | "grid">("list");
   const [showFilters, setShowFilters] = useState(false);
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
@@ -36,8 +43,8 @@ export function useLibraryView(
     [visibleTracks, hiddenTracks, tracksById, view, selectedPlaylist, recentTracks],
   );
   const results = useMemo(
-    () => filterTracks(baseTracks, filters, sort),
-    [baseTracks, filters, sort],
+    () => filterTracks(baseTracks, filters, sort, sortDirection),
+    [baseTracks, filters, sort, sortDirection],
   );
   const availableTags = useMemo(
     () =>
@@ -84,7 +91,9 @@ export function useLibraryView(
   }
   function changeView(nextView: string) {
     setView(nextView);
-    setSort(nextView === "recent" ? "played" : "added");
+    const nextSort = nextView === "recent" ? "played" : "added";
+    setSortValue(nextSort);
+    setSortDirection(defaultSortDirection(nextSort));
     setFilters({ ...emptyFilters });
     setSelectedTrackIds([]);
   }
@@ -93,6 +102,7 @@ export function useLibraryView(
   }
   return {
     view, setView, changeView, filters, updateFilter, resetFilters, sort, setSort,
+    sortDirection, setSortDirection,
     layout, setLayout, showFilters, setShowFilters, selectedTrackIds, setSelectedTrackIds,
     selectedPlaylist, recentTracks, visibleTracks, hiddenTracks, baseTracks, results, availableTags,
     selectedTracks, allVisibleSelected, hasHiddenSelection, activeFilters, title,

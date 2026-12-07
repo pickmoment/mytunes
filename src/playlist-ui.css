@@ -368,11 +368,18 @@
   }
 }
 /* Generous, consistent menu padding rather than platform-dependent option UI. */
+.sort-controls {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  flex-shrink: 0;
+}
 .sort-menu {
   position: relative;
   flex-shrink: 0;
 }
-.sort-trigger {
+.sort-trigger,
+.sort-direction {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -387,8 +394,15 @@
   font-size: 11px;
   white-space: nowrap;
 }
+.sort-direction {
+  min-height: 0;
+  min-width: 36px;
+  justify-content: center;
+  padding: 8px;
+}
 .sort-trigger:hover,
-.sort-trigger[aria-expanded="true"] {
+.sort-trigger[aria-expanded="true"],
+.sort-direction:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
 }
@@ -513,7 +527,7 @@
   }
 }
 @media (max-width: 640px) {
-  .sort-menu {
+  .sort-controls {
     margin-left: auto;
   }
   .sort-trigger {

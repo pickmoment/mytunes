@@ -7,6 +7,7 @@ interface ShortcutActions {
   toggle: () => void;
   seek: (delta: number) => void;
   skip: (direction: number) => void;
+  adjustVolume: (delta: number) => void;
   addMarker?: () => void;
   moveMarker?: (direction: -1 | 1) => void;
 }
@@ -58,6 +59,9 @@ export function usePlayerShortcuts(
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         keyboardActions.current.seek(event.key === "ArrowLeft" ? -5 : 5);
+      } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        keyboardActions.current.adjustVolume(event.key === "ArrowUp" ? 0.05 : -0.05);
       }
     };
     document.addEventListener("keydown", shortcut);

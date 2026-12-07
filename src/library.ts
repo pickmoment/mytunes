@@ -1,4 +1,4 @@
-import type { Filters, Sort, Track } from "./types";
+import type { Filters, Sort, SortDirection, Track } from "./types";
 import { tagKey } from "./tags";
 export const emptyFilters: Filters = {
   query: "",
@@ -9,10 +9,14 @@ export const emptyFilters: Filters = {
   unknownBpm: false,
   tags: [],
 };
+export function defaultSortDirection(sort: Sort): SortDirection {
+  return sort === "added" || sort === "plays" || sort === "played" ? "desc" : "asc";
+}
 export function filterTracks(
   tracks: Track[],
   filters: Filters,
   sort: Sort,
+  direction: SortDirection = defaultSortDirection(sort),
 ): Track[] {
   const words = filters.query
     .trim()
@@ -40,20 +44,29 @@ export function filterTracks(
           (t.bpm !== undefined && t.bpm <= Number(filters.maxBpm)))
       );
     })
-    .sort((a, b) =>
-      sort === "title" || sort === "artist"
+    .sort((a, b) => {
+      // Keep unknown values after known values in either direction.
+      if (sort === "bpm" && (a.bpm === undefined || b.bpm === undefined)) {
+        return Number(a.bpm === undefined) - Number(b.bpm === undefined);
+      }
+      if (sort === "played" && (!a.lastPlayedAt || !b.lastPlayedAt)) {
+        const missing = Number(!a.lastPlayedAt) - Number(!b.lastPlayedAt);
+        if (missing) return missing;
+      }
+      const comparison = sort === "title" || sort === "artist"
         ? a[sort].localeCompare(b[sort], "ko")
         : sort === "bpm"
-          ? (a.bpm ?? Infinity) - (b.bpm ?? Infinity)
+          ? a.bpm! - b.bpm!
           : sort === "plays"
-            ? getPlayCount(b) - getPlayCount(a) || b.addedAt - a.addedAt
+            ? getPlayCount(a) - getPlayCount(b)
             : sort === "played"
-              ? (b.lastPlayedAt || 0) - (a.lastPlayedAt || 0) ||
-                b.addedAt - a.addedAt
+              ? (a.lastPlayedAt || 0) - (b.lastPlayedAt || 0)
               : sort === "duration"
                 ? a.duration - b.duration
-                : b.addedAt - a.addedAt,
-    );
+                : a.addedAt - b.addedAt;
+      return comparison * (direction === "asc" ? 1 : -1) ||
+        (sort === "plays" || sort === "played" ? b.addedAt - a.addedAt : 0);
+    });
 }
 export function getPlayCount(track: Pick<Track, "playCount">): number {
   return Number.isSafeInteger(track.playCount) && track.playCount! >= 0

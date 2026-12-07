@@ -7,7 +7,7 @@ import { usePlayerShortcuts } from "./usePlayerShortcuts";
 type Actions = Parameters<typeof usePlayerShortcuts>[1];
 let root: Root;
 let container: HTMLDivElement;
-const actions = { toggle: vi.fn(), seek: vi.fn(), skip: vi.fn() };
+const actions = { toggle: vi.fn(), seek: vi.fn(), skip: vi.fn(), adjustVolume: vi.fn() };
 function Harness({ handlers = actions }: { handlers?: Actions }) {
   const searchRef = useRef<HTMLInputElement>(null);
   usePlayerShortcuts(searchRef, handlers);
@@ -48,8 +48,32 @@ it("keeps typing and modal controls separate from global playback shortcuts", ()
   press(" ");
   expect(actions.toggle).toHaveBeenCalledOnce();
 });
+it("changes volume with up/down, permits repeat and leaves modified keys and controls alone", () => {
+  expect(press("ArrowUp").defaultPrevented).toBe(true);
+  expect(press("ArrowDown", { repeat: true }).defaultPrevented).toBe(true);
+  expect(actions.adjustVolume.mock.calls).toEqual([[0.05], [-0.05]]);
+  for (const extra of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }]) {
+    expect(press("ArrowUp", extra).defaultPrevented).toBe(false);
+  }
+  container.querySelector("input")!.focus();
+  expect(press("ArrowDown").defaultPrevented).toBe(false);
+  container.querySelector("input")!.blur();
+  const menu = document.createElement("div");
+  menu.setAttribute("role", "listbox");
+  menu.tabIndex = -1;
+  container.append(menu);
+  menu.focus();
+  expect(press("ArrowDown").defaultPrevented).toBe(false);
+  menu.blur();
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  container.append(dialog);
+  expect(press("ArrowUp").defaultPrevented).toBe(false);
+  expect(actions.adjustVolume).toHaveBeenCalledTimes(2);
+});
 it("uses the latest handlers, preserves key-repeat rules and cleans up on unmount", async () => {
-  const latest = { toggle: vi.fn(), seek: vi.fn(), skip: vi.fn() };
+  const latest = { toggle: vi.fn(), seek: vi.fn(), skip: vi.fn(), adjustVolume: vi.fn() };
   await act(async () => root.render(<Harness handlers={latest} />));
   press(" ");
   press(" ", { repeat: true });

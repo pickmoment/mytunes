@@ -5,15 +5,11 @@ import {
   ArrowRight,
   AudioLines,
   Check,
-  ChevronDown,
-  ChevronRight,
-  Headphones,
   LayoutGrid,
   ListMusic,
   LoaderCircle,
   Menu,
   Music2,
-  Palette,
   Play,
   Plus,
   Search,
@@ -167,6 +163,7 @@ export default function App() {
     toggle: togglePlayback,
     seek: seekBy,
     skip: next,
+    adjustVolume: playback.adjustVolume,
     addMarker: () => {
       const media = playback.getMediaElement();
       if (currentId && media?.dataset.trackId === currentId) void addMarkerAt(currentId, media.currentTime);
@@ -265,40 +262,10 @@ export default function App() {
         openPlaylistRename={openPlaylistRename}
         persistPlaylistMove={persistPlaylistMove}
         onAbout={() => setModal("about")}
+        themeName={currentTheme.name}
+        onAppearance={() => { setSidebarOpen(false); setModal("theme"); }}
       />
       <div className="main-shell">
-        <header className="topbar">
-          <div className="breadcrumb">
-            <IconButton
-              label="메뉴 열기"
-              className="mobile-menu"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <Menu size={21} />
-            </IconButton>
-            <span className="breadcrumb-icon">
-              <Headphones size={17} />
-            </span>
-            <span>내 음악 공간</span>
-            <ChevronRight size={13} />
-            <strong>{selectedPlaylist ? "플레이리스트" : "라이브러리"}</strong>
-          </div>
-          <div className="topbar-right">
-            <button
-              className="theme-trigger"
-              onClick={() => setModal("theme")}
-              aria-label={`디자인 설정, 현재 ${currentTheme.name} 테마`}
-            >
-              <Palette size={16} />
-              <span>{currentTheme.name}</span>
-              <ChevronDown size={12} />
-            </button>
-            <span className="private-badge">
-              <span className="status-dot" /> LOCAL FIRST
-            </span>
-            <div className="avatar">M</div>
-          </div>
-        </header>
         <main>
           <section className="library-intro" aria-label="내 음악 컬렉션">
             <span className="intro-mark" aria-hidden="true"><AudioLines size={20} /></span>
@@ -320,6 +287,15 @@ export default function App() {
           <section className="library-section" aria-label={title}>
             <div className="section-heading">
               <div className="section-title">
+                <IconButton
+                  label="메뉴 열기"
+                  className="mobile-menu"
+                  aria-expanded={sidebarOpen}
+                  aria-controls="library-sidebar"
+                  onClick={() => setSidebarOpen(true)}
+                >
+                  <Menu size={21} />
+                </IconButton>
                 <h2>{title}</h2>
                 <span className="count-pill">{baseTracks.length}</span>
                 {selectedPlaylist && (
@@ -370,6 +346,7 @@ export default function App() {
               onExportLinks={() => setModal("export-links")}
               filters={filters} updateFilter={libraryView.updateFilter} resetFilters={resetFilters}
               sort={libraryView.sort} setSort={libraryView.setSort}
+              sortDirection={libraryView.sortDirection} setSortDirection={libraryView.setSortDirection}
               showFilters={libraryView.showFilters} setShowFilters={libraryView.setShowFilters}
               activeFilters={libraryView.activeFilters} baseTracks={baseTracks}
               availableTags={libraryView.availableTags} searchRef={searchRef}

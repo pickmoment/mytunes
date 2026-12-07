@@ -12,6 +12,7 @@ import {
   ListMusic,
   Pencil,
   Plus,
+  Palette,
 } from "lucide-react";
 import { IconButton } from "./ui";
 import type { Playlist, Track } from "./types";
@@ -42,6 +43,8 @@ interface SidebarProps {
     after: boolean,
   ) => Promise<void>;
   onAbout: () => void;
+  themeName: string;
+  onAppearance: () => void;
 }
 export default function Sidebar({
   open,
@@ -56,6 +59,8 @@ export default function Sidebar({
   openPlaylistRename,
   persistPlaylistMove,
   onAbout,
+  themeName,
+  onAppearance,
 }: SidebarProps) {
   const [playlistDrag, setPlaylistDrag] = useState<PlaylistDrag | null>(null);
   const playlistDragRef = useRef<PlaylistDrag | null>(null);
@@ -115,7 +120,7 @@ export default function Sidebar({
       void persistPlaylistMove(drag.id, drag.targetId, drag.after);
   }
   return (
-    <aside className={`sidebar ${open ? "open" : ""}`}>
+    <aside id="library-sidebar" className={`sidebar ${open ? "open" : ""}`}>
       <a
         className="brand"
         href="#"
@@ -243,6 +248,15 @@ export default function Sidebar({
         )}
       </div>
       <div className="sidebar-bottom">
+        <button
+          className="sidebar-appearance"
+          onClick={onAppearance}
+          aria-label={`디자인 설정, 현재 ${themeName} 테마`}
+        >
+          <Palette size={16} />
+          <span>디자인 설정<small>{themeName}</small></span>
+          <ChevronRight size={15} />
+        </button>
         <div className="local-note">
           <span className="status-dot" />
           오직 이 브라우저에 저장<div>내 음악은 내 공간에.</div>

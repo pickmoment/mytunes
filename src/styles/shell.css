@@ -6,60 +6,6 @@ h1 {
   padding-bottom: var(--player-height);
   min-height: 100vh;
 }
-.topbar {
-  height: 78px;
-  border-bottom: 1px solid #252a23;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 42px;
-}
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 11px;
-  color: #747e6d;
-}
-.breadcrumb strong {
-  font-weight: 450;
-  color: #b7c0ae;
-}
-.breadcrumb-icon {
-  display: flex;
-  color: #8c977f;
-  margin-right: 3px;
-}
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 23px;
-}
-.private-badge {
-  font-size: 8px;
-  font-weight: 550;
-  color: #8d9981;
-  letter-spacing: 1.3px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.private-badge .status-dot {
-  width: 4px;
-  height: 4px;
-}
-.avatar {
-  display: grid;
-  place-items: center;
-  background: #2a3422;
-  border: 1px solid #435033;
-  color: #bdd59f;
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-  font-size: 11px;
-  font-weight: 550;
-}
 .mobile-menu {
   display: none;
 }
@@ -114,10 +60,6 @@ h1 > span {
   letter-spacing: 0.2px;
 }
 @media (min-width: 1550px) {
-  .topbar {
-    height: 83px;
-    padding: 0 55px;
-  }
   main {
     padding: 40px 55px 0;
   }
@@ -132,9 +74,6 @@ h1 > span {
   }
 }
 @media (max-width: 1190px) {
-  .topbar {
-    padding-inline: 28px;
-  }
   main {
     padding: 29px 28px 0;
   }
@@ -152,21 +91,6 @@ h1 > span {
   }
 }
 @media (max-width: 800px) {
-  .topbar {
-    height: 65px;
-    padding-inline: 22px;
-  }
-  .topbar-right {
-    gap: 13px;
-  }
-  .breadcrumb {
-    font-size: 9px;
-    gap: 8px;
-  }
-  .private-badge {
-    font-size: 6px;
-    letter-spacing: 1px;
-  }
   main {
     padding: 25px 22px 0;
   }
@@ -200,33 +124,11 @@ h1 > span {
   }
   .mobile-menu {
     display: flex;
-    margin-left: -5px;
-    margin-right: 3px;
-    color: #acbd9c;
-    width: 28px;
-  }
-  .breadcrumb-icon {
-    display: none;
-  }
-  .topbar {
-    height: 60px;
-    padding: 0 21px;
-  }
-  .breadcrumb {
-    font-size: 10px;
-    gap: 8px;
-  }
-  .topbar-right {
-    gap: 12px;
-  }
-  .private-badge {
-    font-size: 6px;
-    letter-spacing: 1px;
-  }
-  .avatar {
-    width: 26px;
-    height: 26px;
-    font-size: 10px;
+    flex-shrink: 0;
+    margin: 0;
+    color: var(--text-secondary);
+    width: 32px;
+    height: 32px;
   }
   main {
     padding: 26px 20px 0;
@@ -269,9 +171,6 @@ h1 > span {
   main {
     padding-inline: 16px;
   }
-  .topbar {
-    padding-inline: 16px;
-  }
   h1 {
     font-size: 21px;
   }
@@ -284,15 +183,7 @@ h1 > span {
     font-size: 8px;
     margin-left: 5px;
   }
-  .topbar-right {
-    gap: 10px;
-  }
-  .private-badge {
-    font-size: 5px;
-  }
 }
-.breadcrumb,
-.page-footer,
-.private-badge {
+.page-footer {
   color: #93a288;
 }

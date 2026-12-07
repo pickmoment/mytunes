@@ -290,6 +290,7 @@ export default function Player({
               className="volume-slider"
               type="range"
               aria-label="볼륨"
+              title="↑/↓ · 음량 5% 조절"
               aria-valuetext={`${muted ? 0 : Math.round(volume * 100)}%`}
               min="0"
               max="1"

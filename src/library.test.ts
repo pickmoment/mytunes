@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyFilters, filterTracks, formatTime, isAudioFile } from "./library";
-import type { Track } from "./types";
+import type { Sort, Track } from "./types";
 const base: Track = {
   id: "1",
   title: "Sunday Walk",
@@ -38,6 +38,28 @@ const tracks: Track[] = [
     addedAt: 3,
   },
 ];
+it.each<Sort>(["added", "title", "artist", "bpm", "duration", "plays", "played"])(
+  "sorts %s in both directions without changing the input",
+  (sort) => {
+    const input = [
+      { ...base, id: "low", title: "가", artist: "가", addedAt: 1, bpm: 80, duration: 60, playCount: 1, lastPlayedAt: 10 },
+      { ...base, id: "high", title: "나", artist: "나", addedAt: 2, bpm: 120, duration: 180, playCount: 5, lastPlayedAt: 20 },
+    ];
+    expect(filterTracks(input, emptyFilters, sort, "asc").map(t => t.id)).toEqual(["low", "high"]);
+    expect(filterTracks(input, emptyFilters, sort, "desc").map(t => t.id)).toEqual(["high", "low"]);
+    expect(input.map(t => t.id)).toEqual(["low", "high"]);
+  },
+);
+it("keeps unknown BPM and unplayed tracks last in both directions", () => {
+  expect(filterTracks(tracks, emptyFilters, "bpm", "desc").map(t => t.id)).toEqual(["2", "1", "3"]);
+  const input = [
+    { ...base, id: "never" },
+    { ...base, id: "recent", lastPlayedAt: 20 },
+    { ...base, id: "older", lastPlayedAt: 10 },
+  ];
+  expect(filterTracks(input, emptyFilters, "played", "asc").map(t => t.id)).toEqual(["older", "recent", "never"]);
+  expect(filterTracks(input, emptyFilters, "played", "desc").map(t => t.id)).toEqual(["recent", "older", "never"]);
+});
 describe("music discovery", () => {
   it("matches decomposed Korean filenames from macOS", () => {
     const koreanTrack = { ...base, title: "일요일 아침".normalize("NFD") };

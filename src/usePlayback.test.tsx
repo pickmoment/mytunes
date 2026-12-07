@@ -76,6 +76,19 @@ function configureAudio() {
   });
   audio.load = vi.fn();
 }
+it("adjusts volume in percentage steps, unmutes, and clamps to the media volume range", async () => {
+  await act(async () => { player.setVolume(0.7); player.setMuted(true); });
+  await act(async () => player.adjustVolume(0.05));
+  expect(player.volume).toBe(0.75);
+  expect(player.muted).toBe(false);
+  expect(player.audioRef.current!.volume).toBe(0.75);
+  await act(async () => { player.adjustVolume(-0.05); player.adjustVolume(-0.05); });
+  expect(player.volume).toBe(0.65);
+  await act(async () => player.adjustVolume(1));
+  expect(player.volume).toBe(1);
+  await act(async () => player.adjustVolume(-2));
+  expect(player.volume).toBe(0);
+});
 beforeEach(async () => {
   localStorage.clear();
   ready = true;

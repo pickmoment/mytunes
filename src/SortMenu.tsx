@@ -1,22 +1,30 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDownUp, Check, ChevronDown } from "lucide-react";
-import type { Sort } from "./types";
-const options: { value: Sort; label: string }[] = [
-  { value: "added", label: "최근 추가순" },
-  { value: "title", label: "제목순" },
-  { value: "artist", label: "아티스트순" },
-  { value: "bpm", label: "BPM 낮은순" },
-  { value: "duration", label: "재생 시간순" },
-  { value: "plays", label: "많이 재생한 순" },
-  { value: "played", label: "최근 재생순" },
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "lucide-react";
+import { defaultSortDirection } from "./library";
+import type { Sort, SortDirection } from "./types";
+const options: { value: Sort; asc: string; desc: string }[] = [
+  { value: "added", asc: "오래된 추가순", desc: "최근 추가순" },
+  { value: "title", asc: "제목 가나다순", desc: "제목 역순" },
+  { value: "artist", asc: "아티스트 가나다순", desc: "아티스트 역순" },
+  { value: "bpm", asc: "BPM 낮은순", desc: "BPM 높은순" },
+  { value: "duration", asc: "재생 시간 짧은순", desc: "재생 시간 긴순" },
+  { value: "plays", asc: "적게 재생한 순", desc: "많이 재생한 순" },
+  { value: "played", asc: "오래된 재생순", desc: "최근 재생순" },
 ];
 export default function SortMenu({
   value,
   onChange,
+  direction,
+  onDirectionChange,
 }: {
   value: Sort;
   onChange: (sort: Sort) => void;
+  direction: SortDirection;
+  onDirectionChange: () => void;
 }) {
+  const selected = options.find((option) => option.value === value)!;
+  const label = selected[direction];
+  const nextLabel = selected[direction === "asc" ? "desc" : "asc"];
   const [open, setOpen] = useState(false);
   const [upward, setUpward] = useState(false);
   const [active, setActive] = useState(0);
@@ -60,79 +68,90 @@ export default function SortMenu({
     };
   }, [open]);
   return (
-    <div ref={ref} className="sort-menu">
-      <button
-        ref={trigger}
-        className="sort-trigger"
-        aria-label={`음악 정렬: ${options.find((option) => option.value === value)!.label}`}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => (open ? close(true) : show())}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            show(event.key === "ArrowUp" ? options.length - 1 : undefined);
-          }
-        }}
-      >
-        <ArrowDownUp size={15} />
-        <span>{options.find((option) => option.value === value)!.label}</span>
-        <ChevronDown size={13} />
-      </button>
-      {open && (
-        <div
-          ref={list}
-          id={id}
-          tabIndex={-1}
-          role="listbox"
-          aria-label="음악 정렬 순서"
-          aria-activedescendant={`${id}-${active}`}
-          className={`sort-options ${upward ? "opens-up" : ""}`}
+    <div className="sort-controls">
+      <div ref={ref} className="sort-menu">
+        <button
+          ref={trigger}
+          className="sort-trigger"
+          aria-label={`음악 정렬: ${label}`}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          onClick={() => (open ? close(true) : show())}
           onKeyDown={(event) => {
-            if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
-              setActive((index) =>
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? options.length - 1
-                    : (index +
-                        (event.key === "ArrowDown" ? 1 : -1) +
-                        options.length) %
-                      options.length,
-              );
-            } else if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onChange(options[active].value);
-              close(true);
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              close(true);
-            } else if (event.key === "Tab") {
-              close(true);
+              show(event.key === "ArrowUp" ? options.length - 1 : undefined);
             }
           }}
         >
-          {options.map((option, index) => (
-            <div
-              key={option.value}
-              id={`${id}-${index}`}
-              role="option"
-              aria-selected={option.value === value}
-              className={`sort-option ${active === index ? "is-focused" : ""}`}
-              onPointerMove={() => setActive(index)}
-              onClick={() => {
-                onChange(option.value);
+          <ArrowDownUp size={15} />
+          <span>{label}</span>
+          <ChevronDown size={13} />
+        </button>
+        {open && (
+          <div
+            ref={list}
+            id={id}
+            tabIndex={-1}
+            role="listbox"
+            aria-label="음악 정렬 순서"
+            aria-activedescendant={`${id}-${active}`}
+            className={`sort-options ${upward ? "opens-up" : ""}`}
+            onKeyDown={(event) => {
+              if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+                event.preventDefault();
+                setActive((index) =>
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? options.length - 1
+                      : (index +
+                          (event.key === "ArrowDown" ? 1 : -1) +
+                          options.length) %
+                        options.length,
+                );
+              } else if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onChange(options[active].value);
                 close(true);
-              }}
-            >
-              <span>{option.label}</span>
-              {option.value === value && <Check size={14} />}
-            </div>
-          ))}
-        </div>
-      )}
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                close(true);
+              } else if (event.key === "Tab") {
+                close(true);
+              }
+            }}
+          >
+            {options.map((option, index) => (
+              <div
+                key={option.value}
+                id={`${id}-${index}`}
+                role="option"
+                aria-selected={option.value === value}
+                className={`sort-option ${active === index ? "is-focused" : ""}`}
+                onPointerMove={() => setActive(index)}
+                onClick={() => {
+                  onChange(option.value);
+                  close(true);
+                }}
+              >
+                <span>{option[option.value === value ? direction : defaultSortDirection(option.value)]}</span>
+                {option.value === value && <Check size={14} />}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        className="sort-direction"
+        aria-label={`정렬 방향 전환: ${nextLabel}`}
+        title={`${label} · ${nextLabel}으로 전환`}
+        onClick={onDirectionChange}
+      >
+        {direction === "asc" ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+      </button>
     </div>
   );
 }

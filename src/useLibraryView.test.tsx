@@ -42,6 +42,23 @@ it("keeps hidden selections when toggling all visible search results", async () 
   await act(async () => view.toggleVisibleSelection());
   expect(view.selectedTrackIds).toEqual(["one"]);
 });
+it("toggles order, restores defaults when changing criteria and resets order on navigation", async () => {
+  expect(view.sortDirection).toBe("desc");
+  await act(async () => view.setSortDirection("asc"));
+  expect(view.results.map(track => track.id)).toEqual(["one", "two"]);
+  await act(async () => view.setSort("title"));
+  expect(view.sortDirection).toBe("asc");
+  expect(view.results.map(track => track.id)).toEqual(["two", "one"]);
+  await act(async () => view.setSortDirection("desc"));
+  expect(view.results.map(track => track.id)).toEqual(["one", "two"]);
+  await act(async () => view.setSort("title"));
+  expect(view.sortDirection).toBe("desc");
+  await act(async () => view.setSort("added"));
+  expect(view.sortDirection).toBe("desc");
+  await act(async () => view.setSortDirection("asc"));
+  await act(async () => view.changeView("library"));
+  expect(view.sortDirection).toBe("desc");
+});
 it("resets filters and selections on navigation and uses recent playback order", async () => {
   await act(async () => {
     view.updateFilter("query", "Morning");
