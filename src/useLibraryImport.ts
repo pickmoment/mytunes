@@ -10,6 +10,7 @@ import { createYouTubeTrack, isYouTubeHost, readYouTubeMetadata, youtubeVideoId 
 import { isLinkTrack, linkIdentity, uniqueLinkTracks } from "./link-tracks";
 import { restoreYouTubeSegmentPlans } from "./youtube-segments";
 import type { Library } from "./useLibrary";
+import { dropboxFile, isDropboxHost, normalizeDropboxUrl } from "./dropbox";
 
 interface LibraryImportOptions {
   library: Library;
@@ -124,6 +125,11 @@ export function useLibraryImport({
       );
       return;
     }
+    if (isDropboxHost(url.hostname) && !dropboxFile(url)) {
+      setUrlError("Dropbox의 개별 음악 파일 공유 링크를 입력해 주세요. 폴더 링크는 지원하지 않아요.");
+      return;
+    }
+    url = new URL(normalizeDropboxUrl(url.href));
     const videoId = youtubeVideoId(url.href);
     if (isYouTubeHost(url.hostname) && !videoId) {
       setUrlError("개별 YouTube 영상 주소를 입력해 주세요. 재생목록·채널 주소는 지원하지 않아요.");

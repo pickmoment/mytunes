@@ -5,6 +5,7 @@ import { validateYouTubeSegments } from "./youtube-segments";
 import type { TrackMarker, YouTubeSegment } from "./types";
 import { normalizeTags } from "./tags";
 import { isYouTubeHost, youtubeVideoId } from "./youtube";
+import { normalizeDropboxUrl } from "./dropbox";
 
 import { isLinkTrack } from "./link-tracks";
 export { isLinkTrack, linkIdentity } from "./link-tracks";
@@ -50,7 +51,7 @@ export function importLinkTracks(input: string): Track[] {
     const bpm = typeof entry.bpm === "number" && Number.isFinite(entry.bpm) && entry.bpm >= 1 && entry.bpm <= 999 ? entry.bpm : undefined;
     const track: Track = {
       id: crypto.randomUUID(), source,
-      url: videoId ? `https://www.youtube.com/watch?v=${videoId}` : url.href,
+      url: videoId ? `https://www.youtube.com/watch?v=${videoId}` : normalizeDropboxUrl(url.href),
       title: text(entry.title, "링크 음악") || "링크 음악", artist: text(entry.artist, source === "youtube" ? "YouTube" : "알 수 없는 아티스트"),
       album: text(entry.album), genre: text(entry.genre, "", 100),
       tags: Array.isArray(entry.tags) ? normalizeTags(entry.tags.filter((tag): tag is string => typeof tag === "string").slice(0, 100).map(tag => tag.slice(0, 100))) : undefined,

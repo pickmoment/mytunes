@@ -20,3 +20,11 @@ it("keeps distinct direct URLs and ignores non-link tracks when finding duplicat
     .toEqual([other]);
   expect(uniqueLinkTracks([url], [{ ...url, source: "local" }])).toEqual([url]);
 });
+
+it("deduplicates Dropbox preview, raw and direct file URLs without depending on the filename", () => {
+  const file = { ...createYouTubeTrack("M7lc1UVf-VE", ""), source: "url" as const, url: "https://www.dropbox.com/scl/fi/file-id/song.mp3?rlkey=key&dl=0" };
+  const direct = { ...file, id: "direct", url: "https://dl.dropboxusercontent.com/scl/fi/file-id/노래.mp3?rlkey=key" };
+  expect(linkIdentity(direct)).toBe(linkIdentity(file));
+  expect(uniqueLinkTracks([direct], [file])).toEqual([]);
+  expect(linkIdentity({ ...direct, url: "https://dl.dropboxusercontent.com/scl/fi/other-id/song.mp3" })).not.toBe(linkIdentity(file));
+});

@@ -116,6 +116,36 @@ it("keeps direct URL playback available when fetching audio fails", async () => 
   }));
   expect(closeModal).toHaveBeenCalledOnce();
 });
+
+it("normalizes a Dropbox share, reads metadata and analyzes BPM, then skips aliases", async () => {
+  const url = "https://dl.dropboxusercontent.com/scl/fi/file-id/%EB%85%B8%EB%9E%98.mp3?rlkey=key";
+  const blob = new Blob(["audio"], { type: "audio/mpeg" });
+  const metadata: Track = { ...song, source: "url", url, title: "Tagged title", artist: "Artist", album: "Album", genre: "Dance", year: 2016,
+    artwork: "data:image/jpeg;base64,YWJj", lyrics: { text: "Lyrics", lines: [] }, lyricsStatus: "found" };
+  vi.mocked(fetchAudio).mockResolvedValueOnce(blob);
+  vi.mocked(readTrack).mockResolvedValueOnce(metadata);
+  vi.mocked(storage.addTrack).mockImplementation(async track => track);
+  vi.mocked(storage.completeAnalysis).mockImplementation(async (_id, track) => ({ ...metadata, ...track }));
+  await act(async () => library.setUrlInput("https://www.dropbox.com/scl/fi/file-id/노래.mp3?rlkey=key&dl=0&st=tracking"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(fetchAudio).toHaveBeenCalledWith(url);
+  expect(readTrack).toHaveBeenCalledWith(blob, "노래.mp3", "url", url);
+  expect(storage.addTrack).toHaveBeenCalledWith(metadata);
+  expect(analyzeAudio).toHaveBeenCalledWith(blob);
+  expect(tracks[0]).toMatchObject({ ...metadata, bpm: 100, bpmSource: "analysis", analysis: "done" });
+  await act(async () => library.setUrlInput("https://www.dropbox.com/scl/fi/file-id/노래.mp3?rlkey=key&raw=1"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(storage.addTrack).toHaveBeenCalledOnce();
+  expect(library.urlError).toContain("이미");
+});
+
+it("rejects Dropbox folders before fetching audio", async () => {
+  await act(async () => library.setUrlInput("https://www.dropbox.com/scl/fo/folder-id/folder?dl=0"));
+  await act(async () => library.importUrl({ preventDefault() {} } as FormEvent));
+  expect(library.urlError).toContain("폴더");
+  expect(fetchAudio).not.toHaveBeenCalled();
+  expect(storage.addTrack).not.toHaveBeenCalled();
+});
 it("retains an analysis size-limit explanation based on its code", async () => {
   vi.mocked(analyzeAudio).mockRejectedValueOnce(new AppError("audio-too-large", "파일 용량 제한으로 분석을 생략했어요."));
   await act(async () => library.importFiles([new File(["audio"], "song.wav", { type: "audio/wav" })]));

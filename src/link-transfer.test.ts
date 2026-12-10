@@ -52,3 +52,10 @@ it("round-trips named and unnamed markers and rejects malformed marker data", ()
     expect(() => importLinkTracks(JSON.stringify(bundle))).toThrow();
   }
 });
+
+it("normalizes shared Dropbox file URLs when importing portable collections", () => {
+  const direct = { ...video, source: "url" as const, url: "https://www.dropbox.com/scl/fi/file-id/song.mp3?rlkey=key&dl=0" };
+  const restored = importLinkTracks(exportLinkTracks([direct]))[0];
+  expect(restored.url).toBe("https://dl.dropboxusercontent.com/scl/fi/file-id/song.mp3?rlkey=key");
+  expect(restored.title).toBe(direct.title);
+});

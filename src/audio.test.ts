@@ -31,6 +31,12 @@ describe("BPM tag import", () => {
 });
 
 describe("audio error codes", () => {
+  it("fetches Dropbox shared files from the direct domain with the access key intact", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("audio", { headers: { "content-type": "audio/mpeg" } })));
+    const blob = await fetchAudio("https://www.dropbox.com/scl/fi/file-id/song.mp3?rlkey=key&st=tracking&dl=0");
+    expect(fetch).toHaveBeenCalledWith("https://dl.dropboxusercontent.com/scl/fi/file-id/song.mp3?rlkey=key", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(blob.type).toBe("audio/mpeg");
+  });
   it("identifies a web page response without parsing display text", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html></html>", {
       headers: { "content-type": "text/html" },

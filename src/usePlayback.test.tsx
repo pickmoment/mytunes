@@ -89,6 +89,12 @@ it("adjusts volume in percentage steps, unmutes, and clamps to the media volume 
   await act(async () => player.adjustVolume(-2));
   expect(player.volume).toBe(0);
 });
+it("plays previously saved Dropbox preview links through the direct file domain", async () => {
+  tracksRef.current = [{ ...song("dropbox"), source: "url", url: "https://www.dropbox.com/scl/fi/file-id/song.mp3?rlkey=key&dl=0" }];
+  await act(async () => player.startTrack("dropbox"));
+  expect(player.audioRef.current!.src).toBe("https://dl.dropboxusercontent.com/scl/fi/file-id/song.mp3?rlkey=key");
+  expect(play).toHaveBeenCalledOnce();
+});
 beforeEach(async () => {
   localStorage.clear();
   ready = true;

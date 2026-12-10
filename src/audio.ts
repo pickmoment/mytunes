@@ -5,6 +5,7 @@ import { extractEmbeddedLyrics, LYRICS_VERSION } from "./lyrics";
 import { captureTrackInfo } from "./track-info";
 import { storage } from "./storage";
 import { AppError } from "./app-errors";
+import { normalizeDropboxUrl } from "./dropbox";
 
 export async function resolveAudioBlob(track: Track): Promise<Blob | undefined> {
   if (track.source === "youtube") return undefined;
@@ -173,7 +174,7 @@ export async function analyzeAudio(
   }
 }
 export async function fetchAudio(url: string): Promise<Blob> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  const response = await fetch(normalizeDropboxUrl(url), { signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const type = response.headers.get("content-type") || "";
   if (type.includes("text/") || type.includes("application/json"))

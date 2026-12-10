@@ -76,7 +76,7 @@ export default function AddMusicDialog({
       ) : (
         <form onSubmit={(e) => void importUrl(e)}>
           <label className="form-label">
-            음악 파일 또는 YouTube URL<span>필수</span>
+            음악 파일 · Dropbox · YouTube URL<span>필수</span>
             <input
               type="url"
               required
@@ -99,7 +99,9 @@ export default function AddMusicDialog({
           <div className="info-callout">
             <Info size={17} />
             <p>
-              YouTube 영상 또는 MP3 등의 직접 파일 링크를 넣어 주세요.
+              YouTube 영상, Dropbox 공유 링크 또는 MP3 등의 직접 파일 링크를 넣어 주세요.
+              Dropbox는 파일 주소로 자동 변환하고 곡 정보·커버·내장 가사를 읽어요.
+              BPM 태그가 없으면 이 기기에서 자동 분석합니다.
               YouTube의 제목·채널명·썸네일을 자동으로 가져와요.
               영상으로 재생하며 파형·자동 BPM 분석·내장 가사는 지원하지 않아요.
               비공개·연령 제한·외부 재생 제한 영상은 앱에서 재생되지 않을 수 있어요.

@@ -11,6 +11,7 @@ import { usePlaybackSession } from "./usePlaybackSession";
 import type { ResumeOptions } from "./usePlaybackSession";
 import { useSleepTimer } from "./useSleepTimer";
 import { useSegmentLoop } from "./useSegmentLoop";
+import { normalizeDropboxUrl } from "./dropbox";
 
 interface PlaybackOptions {
   ready?: boolean;
@@ -152,7 +153,7 @@ export function usePlayback({
       !tracksRef.current.some((item) => item.id === id)
     )
       return;
-    const source = blob ? URL.createObjectURL(blob) : track.url;
+    const source = blob ? URL.createObjectURL(blob) : track.url ? normalizeDropboxUrl(track.url) : undefined;
     if (!source) {
       notify("음악 파일을 찾을 수 없습니다.");
       return;
