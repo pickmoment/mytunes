@@ -74,5 +74,5 @@ export function createYouTubeTrack(videoId: string, title: string, metadata?: Yo
     lyricsVersion: LYRICS_VERSION,
     note: "YouTube 영상으로 재생합니다. 파형·자동 BPM 분석·내장 가사는 지원하지 않습니다.",
   };
-  return { ...track, initialInfo: captureTrackInfo(track) };
+  return { ...track, initialInfo: captureTrackInfo(track), ...(title.trim() && title.trim() !== (metadata?.title || `YouTube · ${videoId}`) ? {userEdits: {title: title.trim()}} : {}) };
 }

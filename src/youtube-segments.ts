@@ -53,7 +53,7 @@ export function createYouTubeSegments(source: Track, segments: YouTubeSegment[])
       lyricsVersion: source.lyricsVersion,
       note: "YouTube 영상의 지정한 구간만 재생합니다. 파형·자동 BPM 분석·내장 가사는 지원하지 않습니다.",
     };
-    return { ...track, initialInfo: captureTrackInfo(track) };
+    return { ...track, initialInfo: captureTrackInfo(track), userEdits: {...source.userEdits, title: track.title} };
   });
 }
 

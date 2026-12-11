@@ -8,15 +8,9 @@
       // Restore the palette before the first paint, including on static hosting.
       try {
         const theme = localStorage.getItem("mytunes-theme");
-        if (["dark", "light", "cloud-dancer", "aqua-splash"].includes(theme)) {
+        if (["dark", "light", "cloud-dancer", "aqua-splash", "sand-dollar-cloud-dancer", "sand-dollar-marsala", "cloud-dancer-pale-banana", "mist-blue", "linen-blue"].includes(theme)) {
           document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = [
-            "light",
-            "cloud-dancer",
-            "aqua-splash",
-          ].includes(theme)
-            ? "light"
-            : "dark";
+          document.documentElement.style.colorScheme = theme === "dark" ? "dark" : "light";
         }
       } catch {}
       try {

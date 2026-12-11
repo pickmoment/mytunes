@@ -7,7 +7,7 @@ import { readShareHash } from "./share-links";
 import { createYouTubeTrack } from "./youtube";
 import type { Track } from "./types";
 vi.mock("./share-links", () => ({ readShareHash: vi.fn() }));
-const first = createYouTubeTrack("M7lc1UVf-VE", "First");
+const first = {...createYouTubeTrack("M7lc1UVf-VE", "First"), artist: "공유한 가수"};
 const second = createYouTubeTrack("aqz-KE-bpKQ", "Second");
 let root: Root;
 let container: HTMLDivElement;
@@ -26,8 +26,10 @@ async function render(existing: Track[] = [], ready = true) {
 it("shows a selection without automatically adding tracks, and adds only the chosen songs", async () => {
   await render();
   expect(onImport).not.toHaveBeenCalled();
+  expect(container.querySelector('[aria-label="공유받은 음악 목록"]')?.textContent).toContain("공유한 가수");
   const checks = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
   await act(async () => checks[1].click());
+  expect(checks[0].indeterminate).toBe(true);
   const add = [...container.querySelectorAll("button")].find(button => button.textContent === "1곡 추가")!;
   await act(async () => add.click());
   expect(onImport).toHaveBeenCalledWith([second]);
@@ -55,4 +57,20 @@ it("reports invalid links without saving and preserves a valid selection when sa
   await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "2곡 추가")!.click());
   expect(close).not.toHaveBeenCalled();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("추가하지 못했어요");
+});
+
+it("shows progress and prevents duplicate submissions or dismissal while extracting source information", async () => {
+  let finish!: (success: boolean) => void;
+  onImport.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  await render();
+  const add = [...container.querySelectorAll('button')].find(button => button.textContent === '2곡 추가')!;
+  await act(async () => add.click());
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("곡 정보를 가져오고 있어요");
+  expect(add.disabled).toBe(true);
+  expect([...container.querySelectorAll('button')].every(button => button.disabled)).toBe(true);
+  await act(async () => { add.click(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); });
+  expect(onImport).toHaveBeenCalledOnce();
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => {finish(true);});
+  expect(close).toHaveBeenCalledOnce();
 });

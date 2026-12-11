@@ -9,6 +9,7 @@ import { createYouTubeSegments, validateYouTubeSegments } from "./youtube-segmen
 import type { YouTubeSegment } from "./youtube-segments";
 import { uniqueLinkTracks } from "./link-tracks";
 import { mergePlayCounts } from "./listening-history";
+import { recordUserEdits } from "./user-track-edits";
 
 export function useLibrary(notify: (message: string) => void) {
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -199,7 +200,10 @@ export function useLibrary(notify: (message: string) => void) {
     replaceTracks,
     persistTrack,
     addTrack: (track: Track) => persistTrack(storage.addTrack(track), true),
-    patchTrack: (id: string, patch: TrackPatch) => persistTrack(storage.patchTrack(id, patch)),
+    patchTrack: (id: string, patch: TrackPatch) => {
+      const track = tracksRef.current.find(track => track.id === id);
+      return persistTrack(storage.patchTrack(id, {...patch, ...(track ? {userEdits: recordUserEdits(track, patch)} : {})}));
+    },
     toggleFavorite: async (track: Track) => { await persistTrack(storage.toggleFavorite(track.id)); },
     updateTags,
     deleteTrack,

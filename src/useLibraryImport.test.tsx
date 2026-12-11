@@ -34,11 +34,13 @@ let root: Root;
 let container: HTMLDivElement;
 let library: ReturnType<typeof useLibraryImport>;
 let tracks: Track[];
+let playlists: Playlist[];
 const notify = vi.fn();
 const closeModal = vi.fn();
 function Harness() {
   const owner = useLibrary(notify);
-  const [, setPlaylists] = useState<Playlist[]>([]);
+  const [lists, setPlaylists] = useState<Playlist[]>([]);
+  playlists = lists;
   tracks = owner.tracks;
   const fileRef = useRef<HTMLInputElement>(null);
   library = useLibraryImport({ library: owner, setPlaylists, notify, closeModal, fileRef });
@@ -230,6 +232,55 @@ it("adds only approved shared tracks and keeps shared video ranges distinct", as
   await act(async () => { expect(await library.importSharedLinks([video])).toBe(true); });
   expect(storage.addTracks).toHaveBeenCalledOnce();
   expect(closeModal).not.toHaveBeenCalled();
+});
+
+it("adds shared songs without replacing existing songs, playlists or the receiver's appearance", async () => {
+  const existing = {...createYouTubeTrack("M7lc1UVf-VE", "My existing title"), favorite: true, playCount: 9};
+  const local = {...song, analysis: "done" as const};
+  const list = {id: "mine", name: "My playlist", trackIds: [existing.id, local.id]};
+  vi.mocked(storage.tracks).mockResolvedValue([existing, local]);
+  vi.mocked(storage.playlists).mockResolvedValue([list]);
+  vi.mocked(storage.addTracks).mockImplementation(async tracks => tracks);
+  vi.stubGlobal("localStorage", {getItem: vi.fn((key: string) => key === "mytunes-theme" ? "mist-blue" : "modern"), setItem: vi.fn(), clear: vi.fn(), removeItem: vi.fn()});
+  await act(async () => {root.unmount();root=createRoot(container);root.render(<Harness />);});
+  const shared = createYouTubeTrack("aqz-KE-bpKQ", "Shared song");
+  await act(async () => {expect(await library.importSharedLinks([shared, {...existing, title: "Sender title"}])).toBe(true);});
+  expect(tracks.slice(0, 2)).toEqual([existing, local]);
+  expect(tracks[2]).toMatchObject({title: "Shared song", artist: "Video channel", url: shared.url, userEdits: {title: "Shared song"}});
+  expect(playlists).toEqual([list]);
+  expect(storage.addTracks).toHaveBeenCalledWith([expect.objectContaining({title: "Shared song", artist: "Video channel"})]);
+  expect(localStorage.getItem("mytunes-theme")).toBe("mist-blue");
+  expect(localStorage.getItem("mytunes-typography")).toBe("modern");
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  expect(localStorage.clear).not.toHaveBeenCalled();
+  expect(localStorage.removeItem).not.toHaveBeenCalled();
+});
+
+it("runs shared URL songs through source extraction and analysis before applying only user overrides", async () => {
+  const url = "https://dl.dropboxusercontent.com/scl/fi/file-id/song.mp3?rlkey=key";
+  const source: Track = {...song, source: "url", url, title: "Source title", album: "Source album", year: 2026, artwork: "data:image/png;base64,AQID", lyrics: {text: "Source lyrics", lines: []}, lyricsStatus: "found", initialInfo: {title: "Source title", artist: song.artist, album: "Source album", genre: "", year: 2026, analysis: "pending"}};
+  const blob = new Blob(["audio"]);
+  vi.mocked(fetchAudio).mockResolvedValueOnce(blob);
+  vi.mocked(readTrack).mockResolvedValueOnce(source);
+  vi.mocked(storage.addTracks).mockImplementation(async tracks => tracks);
+  const shared: Track = {...song, id: "shared", source: "url", url, title: "Placeholder", favorite: true, tags: ["Do not copy"], userEdits: {title: "My title", album: "", year: null, bpm: 120}};
+  await act(async () => {expect(await library.importSharedLinks([shared])).toBe(true);});
+  expect(fetchAudio).toHaveBeenCalledWith(url);
+  expect(analyzeAudio).toHaveBeenCalledWith(blob);
+  expect(tracks[0]).toMatchObject({title: "My title", artist: source.artist, album: "", year: undefined, bpm: 120, bpmSource: "manual", artwork: source.artwork, lyrics: source.lyrics, favorite: false, tags: undefined, initialInfo: {title: "Source title", album: "Source album", year: 2026, bpm: 100}});
+});
+
+it("saves no partial shared collection if one source is not an audio file, and permits retry", async () => {
+  const shared = {...song, source: "url" as const, url: "https://example.com/song.mp3", userEdits: {title: "My title"}};
+  vi.mocked(fetchAudio).mockRejectedValueOnce(new AppError("not-audio", "Not audio"));
+  await act(async () => {expect(await library.importSharedLinks([shared])).toBe(false);});
+  expect(storage.addTracks).not.toHaveBeenCalled();
+  expect(tracks).toEqual([]);
+  expect(library.busy).toBe("");
+  vi.mocked(fetchAudio).mockResolvedValueOnce(new Blob(["audio"]));
+  vi.mocked(storage.addTracks).mockImplementation(async tracks => tracks);
+  await act(async () => {expect(await library.importSharedLinks([shared])).toBe(true);});
+  expect(tracks[0].title).toBe("My title");
 });
 
 it("restores and persists a legacy source's segment plan without generating or hiding music", async () => {

@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch, FormEvent, RefObject, SetStateAction } from "react";
 import type { Playlist, Track } from "./types";
-import { analyzeAudio, fetchAudio, readTrack, resolveAudioBlob } from "./audio";
+import { readTrack, resolveAudioBlob } from "./audio";
 import { isAudioFile } from "./library";
 import { clearInvalidBpm, needsBpmRepair } from "./bpm-policy";
 import { storage } from "./storage";
-import { AppError } from "./app-errors";
-import { createYouTubeTrack, isYouTubeHost, readYouTubeMetadata, youtubeVideoId } from "./youtube";
+import { isYouTubeHost, youtubeVideoId } from "./youtube";
 import { isLinkTrack, linkIdentity, uniqueLinkTracks } from "./link-tracks";
-import { restoreYouTubeSegmentPlans } from "./youtube-segments";
+import { restoreYouTubeSegmentPlans, validateYouTubeSegments } from "./youtube-segments";
 import type { Library } from "./useLibrary";
 import { dropboxFile, isDropboxHost, normalizeDropboxUrl } from "./dropbox";
+import { analyzeLinkTrack, readMusicLink } from "./read-music-link";
+import { applyUserEdits } from "./user-track-edits";
+import { validateMarkers } from "./markers";
 
 interface LibraryImportOptions {
   library: Library;
@@ -35,32 +37,7 @@ export function useLibraryImport({
   const [urlTitle, setUrlTitle] = useState("");
   const [urlError, setUrlError] = useState("");
   const finishAnalysis = useCallback(async (track: Track, blob: Blob) => {
-    let analyzed = { ...clearInvalidBpm(track) };
-    try {
-      if (!analyzed.bpm) {
-        const info = await analyzeAudio(blob);
-        analyzed = {
-          ...analyzed,
-          duration: info.duration,
-          bpm: info.bpm,
-          bpmSource: info.bpm ? "analysis" : undefined,
-          note:
-            analyzed.bpmRepairPending && info.bpm
-              ? "비정상 BPM 태그 대신 음악 파일을 직접 분석한 추정값입니다."
-              : analyzed.note,
-        };
-      }
-      analyzed.analysis = "done";
-      if (!analyzed.bpm)
-        analyzed.note =
-          "일정한 비트를 찾지 못했습니다. BPM을 직접 입력할 수 있어요.";
-    } catch (e) {
-      analyzed.analysis = "unavailable";
-      analyzed.note =
-        e instanceof AppError && e.code === "audio-too-large"
-          ? e.message
-          : "브라우저에서 분석할 수 없는 형식입니다. 재생과 BPM 직접 입력을 시도해 보세요.";
-    }
+    const analyzed = await analyzeLinkTrack(track, blob);
     await persistTrack(storage.completeAnalysis(track.id, analyzed));
   }, [persistTrack]);
 
@@ -147,71 +124,18 @@ export function useLibraryImport({
     busyRef.current = true;
     setBusy("음악 링크를 확인하고 있어요");
     setUrlError("");
-    let name = "링크 음악";
     try {
-      name = decodeURIComponent(
-        url.pathname.split("/").filter(Boolean).pop() || name,
-      );
-    } catch {
-      /* Keep the encoded name. */
-    }
-    try {
-      if (videoId) {
-        setBusy("YouTube 영상 정보를 가져오고 있어요");
-        const metadata = await readYouTubeMetadata(videoId).catch(() => undefined);
-        const track = createYouTubeTrack(videoId, urlTitle, metadata);
-        if (await addTrack(track)) {
-          closeModal();
-          setUrlInput("");
-          setUrlTitle("");
-          notify(metadata
-            ? "YouTube 제목·채널명·썸네일을 가져와 추가했어요."
-            : "YouTube 링크를 추가했어요. 영상 정보는 읽지 못했지만, 곡 정보에서 다시 가져올 수 있어요.");
-        }
-        return;
-      }
-      let blob: Blob | undefined;
-      let track: Track;
-      try {
-        blob = await fetchAudio(url.href);
-        track = await readTrack(blob, name, "url", url.href);
-      } catch (error) {
-        if (error instanceof AppError && error.code === "not-audio") {
-          setUrlError(error.message);
-          return;
-        }
-        track = {
-          id: crypto.randomUUID(),
-          title: urlTitle.trim() || name.replace(/\.[^.]+$/, ""),
-          artist: "알 수 없는 아티스트",
-          album: "",
-          genre: "",
-          duration: 0,
-          source: "url",
-          url: url.href,
-          format: "LINK",
-          size: 0,
-          favorite: false,
-          addedAt: Date.now(),
-          analysis: "unavailable",
-          note: "CORS 정책 또는 서버 응답으로 태그와 BPM을 읽지 못했습니다. 직접 재생을 시도하거나 정보를 편집해 주세요.",
-        };
-      }
-      if (urlTitle.trim()) track.title = urlTitle.trim();
+      const {track, blob, metadataLoaded} = await readMusicLink(url.href, urlTitle);
       if (await addTrack(track)) {
-        closeModal();
-        setUrlInput("");
-        setUrlTitle("");
-        if (blob) {
-          setBusy("음악의 BPM을 분석하고 있어요");
-          await finishAnalysis(track, blob);
-        }
-        notify(
-          blob
-            ? "음악 링크를 추가했어요."
-            : "링크를 저장했어요. 서버 정책에 따라 재생이 제한될 수 있어요.",
-        );
+        closeModal(); setUrlInput(""); setUrlTitle("");
+        if (blob) { setBusy("음악의 BPM을 분석하고 있어요"); await finishAnalysis(track, blob); }
+        notify(videoId ? metadataLoaded
+          ? "YouTube 제목·채널명·썸네일을 가져와 추가했어요."
+          : "YouTube 링크를 추가했어요. 영상 정보는 읽지 못했지만, 곡 정보에서 다시 가져올 수 있어요."
+          : blob ? "음악 링크를 추가했어요." : "링크를 저장했어요. 서버 정책에 따라 재생이 제한될 수 있어요.");
       }
+    } catch (error) {
+      setUrlError(error instanceof Error ? error.message : "음악 링크를 확인하지 못했어요.");
     } finally {
       setBusy("");
       busyRef.current = false;
@@ -226,8 +150,28 @@ export function useLibraryImport({
   async function importSharedLinks(tracks: Track[]) {
     if (busyRef.current || !ready) return false;
     busyRef.current = true; setBusy("공유받은 음악을 추가하고 있어요");
-    try { await saveImportedLinks(tracks); return true; }
-    catch { notify("공유 음악을 저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요."); return false; }
+    try {
+      const candidates = uniqueLinkTracks(tracks, tracksRef.current);
+      const prepared: Track[] = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const shared = candidates[i];
+        setBusy(`${i + 1}/${candidates.length} · 원본 음악 정보를 가져오고 있어요`);
+        const result = await readMusicLink(shared.url!);
+        let fresh = result.blob ? await analyzeLinkTrack(result.track, result.blob) : result.track;
+        fresh = applyUserEdits(fresh, shared.userEdits ?? {});
+        const combined = {...fresh, youtubeStart: shared.youtubeStart, youtubeEnd: shared.youtubeEnd,
+          duration: shared.youtubeStart !== undefined ? shared.youtubeEnd! - shared.youtubeStart : fresh.duration,
+          markers: shared.markers, youtubeSegments: shared.youtubeSegments, tags: undefined, favorite: false};
+        if (combined.markers) combined.markers = validateMarkers(combined, combined.markers);
+        if (combined.youtubeSegments) combined.youtubeSegments = validateYouTubeSegments(combined, combined.youtubeSegments, true);
+        prepared.push(combined);
+      }
+      const saved = prepared.length ? await storage.addTracks(prepared) : [];
+      replaceTracks([...tracksRef.current, ...saved]);
+      notify(`${saved.length}개 링크의 정보를 읽어 추가했어요.${tracks.length > saved.length ? ` 중복 ${tracks.length - saved.length}개는 건너뛰었어요.` : ""}`);
+      return true;
+    }
+    catch (error) { notify(error instanceof Error ? error.message : "공유 음악을 저장하지 못했어요. 링크와 브라우저 저장 공간을 확인해 주세요."); return false; }
     finally { setBusy(""); busyRef.current = false; }
   }
   async function importLinkFile(file: File) {

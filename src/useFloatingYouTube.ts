@@ -24,11 +24,11 @@ export function constrainVideo(layout: VideoLayout, view: Viewport, chrome = 38)
 }
 function initialLayout(): VideoLayout {
   const view = viewport();
-  const fallback = { x: view.width - 372, y: view.height - view.playerHeight - 253, width: 360, height: 203, docked: false };
+  const fallback = { x: view.width - 372, y: view.height - view.playerHeight - 253, width: 360, height: 203, docked: true };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
     if (saved && [saved.x, saved.y, saved.width, saved.height].every((value) => typeof value === "number" && Number.isFinite(value)))
-      return constrainVideo({ ...saved, docked: saved.docked === true }, view);
+      return constrainVideo({ ...saved, docked: saved.docked !== false }, view);
   } catch { /* Use the default layout if storage is unavailable. */ }
   return constrainVideo(fallback, view);
 }
@@ -141,7 +141,7 @@ export function useFloatingYouTube(
     toggleDock: () => change({ ...current.current, docked: !current.current.docked }),
     reset: () => {
       const view = viewport();
-      change({ x: view.width - 372, y: view.height - view.playerHeight - 253, width: 360, height: 203, docked: false });
+      change({ x: view.width - 372, y: view.height - view.playerHeight - 253, width: 360, height: 203, docked: true });
     },
   };
 }

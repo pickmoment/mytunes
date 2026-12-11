@@ -86,9 +86,11 @@ export async function readTrack(
   return { ...cleaned, initialInfo: captureTrackInfo(cleaned) };
 }
 export async function readInitialTrackInfo(track: Track) {
-  if (track.initialInfo && track.initialInfo.analysis !== "pending")
+  if (track.source !== "url" && track.initialInfo && track.initialInfo.analysis !== "pending")
     return track.initialInfo;
-  const blob = await resolveAudioBlob(track);
+  const blob = track.source === "url" && track.url
+    ? await fetchAudio(track.url, true)
+    : await resolveAudioBlob(track);
   if (!blob) throw new Error("원본 음악 파일을 찾을 수 없습니다.");
   let name = track.fileName || (blob instanceof File ? blob.name : "");
   if (!name && track.url) {
@@ -173,8 +175,8 @@ export async function analyzeAudio(
     await context.close();
   }
 }
-export async function fetchAudio(url: string): Promise<Blob> {
-  const response = await fetch(normalizeDropboxUrl(url), { signal: AbortSignal.timeout(20000) });
+export async function fetchAudio(url: string, fresh = false): Promise<Blob> {
+  const response = await fetch(normalizeDropboxUrl(url), { signal: AbortSignal.timeout(20000), ...(fresh ? { cache: "no-store" as const } : {}) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const type = response.headers.get("content-type") || "";
   if (type.includes("text/") || type.includes("application/json"))

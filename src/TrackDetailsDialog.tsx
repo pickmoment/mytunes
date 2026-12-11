@@ -149,7 +149,7 @@ export default function TrackDetailsDialog({
         </div>
         <div className="lyrics-detail-status">
           <TrackAnnotations
-            track={track}
+            track={resetInfo ? draft : track}
             loading={lyricsLoading}
             onCheck={() => void onCheckLyrics(track)}
           />
@@ -326,7 +326,9 @@ export default function TrackDetailsDialog({
                 setResetInfo(info);
                 setEditRevision((version) => version + 1);
                 notify(
-                  "처음 분석 정보로 되돌렸어요. 저장하기를 누르면 적용됩니다.",
+                  track.source === "url"
+                    ? "원본 파일에서 커버·가사 등 모든 정보를 새로 읽었어요. 저장하기를 누르면 적용됩니다."
+                    : "처음 분석 정보로 되돌렸어요. 저장하기를 누르면 적용됩니다.",
                 );
               } catch (error) {
                 if (!active.current) return;
@@ -348,7 +350,9 @@ export default function TrackDetailsDialog({
             초기화
           </button>
           <p>
-            제목·아티스트·앨범·장르·연도·BPM을 처음 분석한 값으로 되돌려요.
+            {track.source === "url"
+              ? "원본 파일을 다시 받아 제목·아티스트·앨범·장르·연도·커버·가사·재생 길이·형식·BPM을 새로 읽어요."
+              : "제목·아티스트·앨범·장르·연도·커버·가사·BPM을 처음 분석한 값으로 되돌려요."}
             내 태그·좋아요·재생횟수·플레이리스트는 유지해요.
           </p>
         </div>

@@ -40,6 +40,16 @@ it("does not restore a deleted track when an earlier save resolves late", async 
   expect(library.tracks.map((track) => track.id)).toEqual(["two"]);
   expect(library.tracksById.has("one")).toBe(false);
 });
+
+it("records only explicit metadata edits so they can be shared after reloading", async () => {
+  const baseline = {title: "Source", artist: "Artist", album: "Album", genre: "Jazz", year: 2020, analysis: "done" as const};
+  await act(async () => library.replaceTracks([{...song, ...baseline, initialInfo: baseline}]));
+  vi.mocked(storage.patchTrack).mockImplementation(async (_id, patch) => ({...library.tracksRef.current[0], ...patch}));
+  await act(async () => {await library.patchTrack("one", {title: "My title", album: "", year: undefined});});
+  expect(library.tracks[0].userEdits).toEqual({title: "My title", album: "", year: null});
+  await act(async () => {await library.patchTrack("one", {...baseline, initialInfo: baseline});});
+  expect(library.tracks[0].userEdits).toEqual({});
+});
 it("preserves live metadata and reset counts when older history is applied", async () => {
   await act(async () => library.replaceTracks([{ ...song, title: "New title", playCount: 0, playCountResetAt: 20 }]));
   await act(async () => library.applyListeningHistory([{ id: "one", playCount: 8, playCountResetAt: 10, lastPlayedAt: 15 }]));

@@ -78,6 +78,7 @@ it("offers recovery when the iframe never becomes ready and ignores callbacks af
   expect(vi.getTimerCount()).toBe(0);
 });
 it("moves and resizes with the keyboard, persists placement, and switches docking without restarting video", async () => {
+  localStorage.setItem("mytunes-youtube-layout", JSON.stringify({x: 100, y: 100, width: 360, height: 203, docked: false}));
   await render();
   await act(async () => options.events.onReady({ target: api }));
   const section = container.querySelector<HTMLElement>(".youtube-panel")!;
@@ -98,7 +99,19 @@ it("moves and resizes with the keyboard, persists placement, and switches dockin
   expect(section.style.width).toBe("350px");
   expect(api.playVideo).toHaveBeenCalledOnce();
 });
+it("defaults to the waveform area and returns there after layout reset", async () => {
+  await render();
+  const section = container.querySelector<HTMLElement>(".youtube-panel")!;
+  expect(section.dataset.placement).toBe("dock");
+  expect(container.querySelector('[aria-label="영상 크기 조절"]')).toBeNull();
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="영상 자유 배치"]')!.click());
+  expect(section.dataset.placement).toBe("floating");
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="영상 위치와 크기 초기화"]')!.click());
+  expect(section.dataset.placement).toBe("dock");
+  expect(JSON.parse(localStorage.getItem("mytunes-youtube-layout")!).docked).toBe(true);
+});
 it("supports pointer dragging and resizing while keeping iframe playback intact", async () => {
+  localStorage.setItem("mytunes-youtube-layout", JSON.stringify({x: 100, y: 100, width: 360, height: 203, docked: false}));
   await render();
   await act(async () => options.events.onReady({ target: api }));
   const section = container.querySelector<HTMLElement>(".youtube-panel")!;

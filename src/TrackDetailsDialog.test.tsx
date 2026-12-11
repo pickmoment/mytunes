@@ -6,6 +6,7 @@ import TrackDetailsDialog from "./TrackDetailsDialog";
 import { readYouTubeMetadata } from "./youtube";
 import { readInitialTrackInfo } from "./audio";
 import type { InitialTrackInfo, Track } from "./types";
+import type { TrackPatch } from "./track-updates";
 
 vi.mock("./audio", () => ({ readInitialTrackInfo: vi.fn() }));
 vi.mock("./youtube", async (importOriginal) => ({
@@ -24,7 +25,7 @@ const original: InitialTrackInfo = {
 };
 let root: Root;
 let container: HTMLDivElement;
-const onSave = vi.fn(async () => true);
+const onSave = vi.fn(async (_id: string, _patch: TrackPatch) => true);
 const close = vi.fn();
 const notify = vi.fn();
 const noop = vi.fn(async () => { });
@@ -62,6 +63,20 @@ it("keeps reset changes in the draft until save and preserves user tags", async 
     title: "Original", bpm: 100, bpmSource: "tag", tags: ["Keep"], initialInfo: original,
   }));
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("previews and saves refreshed URL artwork, lyrics and technical metadata without changing library annotations", async () => {
+  const fresh: InitialTrackInfo = { ...original, artwork: "data:image/png;base64,AQID", lyrics: {text: "New lyrics", lines: []}, lyricsStatus: "found", lyricsVersion: 1, duration: 125, format: "MP3", size: 12345 };
+  vi.mocked(readInitialTrackInfo).mockResolvedValueOnce(fresh);
+  await act(async () => render({...track, source: "url", url: "https://dl.dropboxusercontent.com/s/file/song.mp3"}));
+  await act(async () => resetButton().click());
+  expect(onSave).not.toHaveBeenCalled();
+  expect(container.querySelector('img')?.getAttribute('src')).toBe(fresh.artwork);
+  expect(container.textContent).toContain("2:05");
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})));
+  expect(onSave).toHaveBeenCalledWith("one", expect.objectContaining({...fresh, initialInfo: fresh, tags: ["Keep"]}));
+  expect(onSave.mock.calls[0][1]).not.toHaveProperty("favorite");
+  expect(onSave.mock.calls[0][1]).not.toHaveProperty("playCount");
 });
 it("discards a reset result after switching to another track", async () => {
   let resolve!: (info: InitialTrackInfo) => void;

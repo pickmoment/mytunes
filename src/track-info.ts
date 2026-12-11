@@ -11,6 +11,13 @@ export function captureTrackInfo(track: Track): InitialTrackInfo {
     bpmSource: track.bpmSource,
     analysis: track.analysis,
     note: track.note,
+    artwork: track.artwork,
+    lyrics: track.lyrics,
+    lyricsVersion: track.lyricsVersion,
+    lyricsStatus: track.lyricsStatus,
+    duration: track.duration,
+    format: track.format,
+    size: track.size,
   };
 }
 

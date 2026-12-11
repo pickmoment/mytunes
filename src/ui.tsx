@@ -54,6 +54,7 @@ export function Dialog({
   eyebrow,
   children,
   close,
+  closeDisabled = false,
   inactive = false,
   className = "",
 }: {
@@ -61,6 +62,7 @@ export function Dialog({
   eyebrow?: string;
   children: ReactNode;
   close: () => void;
+  closeDisabled?: boolean;
   inactive?: boolean;
   className?: string;
 }) {
@@ -76,7 +78,7 @@ export function Dialog({
       ].filter((e) => !e.hasAttribute("disabled"));
     elements()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape" && !closeDisabled) close();
       if (e.key === "Tab") {
         const all = elements();
         if (e.shiftKey && document.activeElement === all[0]) {
@@ -93,7 +95,7 @@ export function Dialog({
       document.removeEventListener("keydown", onKey);
       before?.focus();
     };
-  }, [close, inactive]);
+  }, [close, closeDisabled, inactive]);
   return (
     <div
       className="modal-backdrop"
@@ -101,7 +103,7 @@ export function Dialog({
       aria-hidden={inactive || undefined}
       inert={inactive}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
+        if (e.target === e.currentTarget && !closeDisabled) close();
       }}
     >
       <div
@@ -111,7 +113,7 @@ export function Dialog({
         aria-label={title}
         className={`dialog ${className}`}
       >
-        <IconButton label="닫기" className="dialog-close" onClick={close}>
+        <IconButton label="닫기" className="dialog-close" onClick={close} disabled={closeDisabled}>
           <X size={20} />
         </IconButton>
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}

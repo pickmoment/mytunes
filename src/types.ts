@@ -7,6 +7,7 @@ export interface Track {
   title: string;
   fileName?: string;
   initialInfo?: InitialTrackInfo;
+  userEdits?: UserTrackEdits;
   artist: string;
   album: string;
   genre: string;
@@ -39,6 +40,7 @@ export interface Track {
   analysis: "pending" | "done" | "unavailable";
   note?: string;
 }
+export type UserTrackEdits = Partial<Pick<Track, "title" | "artist" | "album" | "genre"> & { year: number | null; bpm: number | null }>;
 export type InitialTrackInfo = Pick<
   Track,
   | "title"
@@ -50,7 +52,7 @@ export type InitialTrackInfo = Pick<
   | "bpmSource"
   | "analysis"
   | "note"
->;
+> & Partial<Pick<Track, "artwork" | "lyrics" | "lyricsVersion" | "lyricsStatus" | "duration" | "format" | "size">>;
 export type ListeningHistory = Pick<
   Track,
   "id" | "playCount" | "playCountResetAt" | "lastPlayedAt" | "recentRemovedAt"

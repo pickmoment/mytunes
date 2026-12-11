@@ -575,7 +575,7 @@ export default function App() {
         setLyricsOpen={setLyricsOpen}
         setQueueOpen={setQueueOpen}
       />
-      {sharedHash && <Suspense fallback={null}><SharedLinksDialog key={sharedHash} hash={sharedHash} existing={tracks} ready={ready} importing={!!busy} onImport={importer.importSharedLinks} close={closeShared} /></Suspense>}
+      {sharedHash && <Suspense fallback={null}><SharedLinksDialog key={sharedHash} hash={sharedHash} existing={tracks} ready={ready} importing={!!busy} progress={busy} onImport={importer.importSharedLinks} close={closeShared} /></Suspense>}
       <AppearanceDialog open={modal === "theme"} theme={theme} selectTheme={selectTheme}
         typography={typography} selectTypography={selectTypography} closeModal={closeModal} />
       {modal === "export-links" && <Suspense fallback={null}><ExportLinksDialog tracks={tracks} playlists={playlists} results={results} selectedIds={selectedTrackIds} close={closeModal} /></Suspense>}

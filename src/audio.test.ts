@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { parseBlob } = vi.hoisted(() => ({ parseBlob: vi.fn() }));
 vi.mock("music-metadata", () => ({ parseBlob }));
-import { analyzeAudio, fetchAudio, readTrack } from "./audio";
+import { analyzeAudio, fetchAudio, readInitialTrackInfo, readTrack } from "./audio";
+import type { Track } from "./types";
 
 beforeEach(() => vi.resetAllMocks());
 afterEach(() => vi.unstubAllGlobals());
@@ -63,4 +64,22 @@ describe("audio error codes", () => {
     await expect(fetchAudio("https://example.com/large.mp3")).rejects.toMatchObject({ code: "audio-too-large" });
     expect(cancel).toHaveBeenCalledOnce();
   });
+});
+
+it("refreshes all Dropbox metadata from the source even when initial values were cached", async () => {
+  const existing: Track = { id: "track", source: "url", url: "https://www.dropbox.com/scl/fi/file/song.mp3?rlkey=key&dl=0", title: "Old", artist: "Old", album: "Old", genre: "Old", duration: 1, format: "LINK", size: 0, favorite: true, addedAt: 1, analysis: "done", artwork: "old-cover", lyrics: {text: "Old lyrics", lines: []} };
+  existing.initialInfo = { title: "Cached", artist: "Cached", album: "Cached", genre: "Cached", analysis: "done" };
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("audio", {headers: {"content-type": "audio/mpeg"}})));
+  parseBlob.mockResolvedValue({ common: {title: "Fresh", artist: "Artist", album: "Album", genre: ["Jazz"], year: 2026, bpm: 110, picture: [{format: "image/png", data: new Uint8Array([1,2,3])}], lyrics: [{text: "Fresh lyrics"}]}, format: {duration: 123, container: "MPEG"} });
+  const fresh = await readInitialTrackInfo(existing);
+  expect(fetch).toHaveBeenCalledWith("https://dl.dropboxusercontent.com/scl/fi/file/song.mp3?rlkey=key", expect.objectContaining({cache: "no-store"}));
+  expect(fresh).toMatchObject({title: "Fresh", artist: "Artist", album: "Album", genre: "Jazz", year: 2026, bpm: 110, bpmSource: "tag", duration: 123, format: "MP3", size: 5, artwork: "data:image/png;base64,AQID", lyrics: {text: "Fresh lyrics"}, lyricsStatus: "found", analysis: "done"});
+  parseBlob.mockResolvedValue({common: {bpm: 100}, format: {duration: 90, container: "MPEG"}});
+  const removed = await readInitialTrackInfo(existing);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(removed).toHaveProperty("artwork", undefined);
+  expect(removed).toHaveProperty("lyrics", undefined);
+  expect(removed.lyricsStatus).toBe("none");
+  expect(existing.title).toBe("Old");
+  expect(existing.artwork).toBe("old-cover");
 });

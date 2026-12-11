@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import appHtml from "../index.html?raw";
 import {
   applyTheme,
   isLightTheme,
@@ -10,6 +11,16 @@ import {
 } from "./theme";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each(themes)("restores $id before first paint when opening a shared link", theme => {
+  const script = appHtml.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const root = {dataset: {} as Record<string, string>, style: {} as Record<string, string>};
+  const storage = {getItem: (key: string) => key === "mytunes-theme" ? theme.id : "modern"};
+  new Function("localStorage", "document", script)(storage, {documentElement: root});
+  expect(root.dataset.theme).toBe(theme.id);
+  expect(root.style.colorScheme).toBe(theme.scheme);
+  expect(root.dataset.typography).toBe("modern");
+});
 
 describe("theme catalog", () => {
   it.each([

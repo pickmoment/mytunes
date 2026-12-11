@@ -88,7 +88,7 @@ export default function Player({
   } = playback;
   const youtubeDockTarget = useRef<HTMLDivElement>(null);
   const youtubeControls = useRef<YouTubePlayerControls | null>(null);
-  const [youtubeDocked, setYoutubeDocked] = useState(false);
+  const [youtubeDocked, setYoutubeDocked] = useState(true);
   const [markerSaving, setMarkerSaving] = useState(false);
   const markerBusy = useRef(false);
   const position = useAudioPosition(getMediaElement);
