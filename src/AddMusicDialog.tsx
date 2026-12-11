@@ -80,7 +80,7 @@ export default function AddMusicDialog({
           <div className="info-callout">
             <Sparkles size={17} />
             <p>
-              곡 정보와 앨범 아트를 자동으로 읽어요.
+              이 브라우저에서 재생 가능한 음원만 추가하고 곡 정보와 앨범 아트를 읽어요.
               <br />
               BPM 태그가 없으면 이 기기에서 리듬을 분석합니다.
             </p>

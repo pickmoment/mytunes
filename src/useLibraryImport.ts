@@ -16,6 +16,7 @@ import { validateMarkers } from "./markers";
 import { folderAudioFiles, pickMusicFolder } from "./local-files";
 import { withTimeout } from "./task-timeout";
 import { AppError } from "./app-errors";
+import { assertPlayableAudio, isAudioValidationError } from "./audio-support";
 
 interface LibraryImportOptions {
   library: Library;
@@ -60,11 +61,18 @@ export function useLibraryImport({
     let added = 0,
       duplicates = 0,
       failed = 0;
+    const excluded: string[] = [];
     try {
       for (let i = 0; i < supported.length; i++) {
         const file = supported[i];
-        setBusy(`${i + 1}/${supported.length} · ${file.name} · 곡 정보 읽는 중`);
-        const track = await readTrack(file, file.name, "local");
+        setBusy(`${i + 1}/${supported.length} · ${file.name} · 재생 확인·곡 정보 읽는 중`);
+        let track: Track;
+        try { track = await readTrack(file, file.name, "local"); }
+        catch (error) {
+          if (isAudioValidationError(error)) excluded.push(file.name);
+          else failed++;
+          continue;
+        }
         if (
           tracksRef.current.some(
             (t) =>
@@ -86,7 +94,7 @@ export function useLibraryImport({
         }
       }
       notify(
-        `${added}곡을 추가했어요.${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${files.length > supported.length ? " 음악이 아닌 파일은 제외했어요." : ""}${failed ? ` ${failed}곡 저장 실패: 브라우저 저장 공간과 권한을 확인해 주세요.` : ""}`,
+        `${added}곡을 추가했어요.${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${files.length > supported.length ? " 음악이 아닌 파일은 제외했어요." : ""}${excluded.length ? ` 재생 불가 또는 확인 실패 ${excluded.length}곡 제외: ${excluded.slice(0, 3).join(", ")}${excluded.length > 3 ? " 외" : ""}.` : ""}${failed ? ` ${failed}곡 저장 실패: 브라우저 저장 공간과 권한을 확인해 주세요.` : ""}`,
       );
     } finally {
       busyRef.current = false;
@@ -99,6 +107,7 @@ export function useLibraryImport({
     busyRef.current = true;
     setBusy("음악 폴더를 선택해 주세요");
     let added = 0, duplicates = 0, reconnected = 0, failed = 0, scanned = 0, analysisSkipped = 0;
+    const excluded: string[] = [];
     try {
       const directory = await pickMusicFolder();
       closeModal();
@@ -125,7 +134,7 @@ export function useLibraryImport({
           }
           const file = await withTimeout(() => handle.getFile(), 15000,
             new AppError("file-read-timeout", "원본 파일 읽기 시간이 초과되었습니다."));
-          setBusy(`${scanned} · ${path} · 곡 정보 읽는 중`);
+          setBusy(`${scanned} · ${path} · 재생 확인·곡 정보 읽는 중`);
           const metadata = await readTrack(file, file.name, "local");
           if (tracksRef.current.some(t => t.source === "local" && t.size === metadata.size && t.title === metadata.title && t.artist === metadata.artist)) {
             duplicates++;
@@ -140,10 +149,13 @@ export function useLibraryImport({
             setBusy(`${scanned} · ${path} · BPM 분석 중`);
             if ((await finishAnalysis(track, file)).analysis === "unavailable") analysisSkipped++;
           } else failed++;
-        } catch { failed++; }
+        } catch (error) {
+          if (isAudioValidationError(error)) excluded.push(path);
+          else failed++;
+        }
       }
       notify(!scanned ? "이 폴더에서 지원하는 음악 파일을 찾지 못했어요." :
-        `${added}곡을 원본 파일에 연결했어요.${reconnected ? ` 기존 ${reconnected}곡을 다시 연결했어요.` : ""}${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${analysisSkipped ? ` ${analysisSkipped}곡은 자동 분석을 마치지 못했어요. 음악 디테일에서 확인해 주세요.` : ""}${failed ? ` ${failed}곡은 연결하지 못했어요. 파일 접근 권한과 저장 공간을 확인해 주세요.` : ""}`);
+        `${added}곡을 원본 파일에 연결했어요.${reconnected ? ` 기존 ${reconnected}곡을 다시 연결했어요.` : ""}${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${excluded.length ? ` 재생 불가 또는 확인 실패 ${excluded.length}곡 제외: ${excluded.slice(0, 3).join(", ")}${excluded.length > 3 ? " 외" : ""}.` : ""}${analysisSkipped ? ` ${analysisSkipped}곡은 자동 분석을 마치지 못했어요. 음악 디테일에서 확인해 주세요.` : ""}${failed ? ` ${failed}곡은 연결하지 못했어요. 파일 접근 권한과 저장 공간을 확인해 주세요.` : ""}`);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError"))
         notify(error instanceof Error ? error.message : "폴더에 접근하지 못했어요. 다시 선택해 주세요.");
@@ -206,6 +218,14 @@ export function useLibraryImport({
   }
   async function saveImportedLinks(imported: Track[]) {
     const candidates = uniqueLinkTracks(imported, tracksRef.current);
+    for (let i = 0; i < candidates.length; i++) {
+      const track = candidates[i];
+      if (track.source === "url" && track.url) {
+        setBusy(`${i + 1}/${candidates.length} · ${track.title} · 재생 확인 중`);
+        try { await assertPlayableAudio(track.url); }
+        catch (error) { throw new Error(`${track.title}: ${error instanceof Error ? error.message : "재생을 확인하지 못했어요."}`); }
+      }
+    }
     const saved = candidates.length ? await storage.addTracks(candidates) : [];
     replaceTracks([...tracksRef.current, ...saved]);
     notify(`${saved.length}개 링크를 가져왔어요.${imported.length > saved.length ? ` 중복 ${imported.length - saved.length}개는 건너뛰었어요.` : ""}`);

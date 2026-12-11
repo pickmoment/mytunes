@@ -11,6 +11,8 @@ import { exportLinkTracks } from "./link-transfer";
 import { createYouTubeTrack } from "./youtube";
 import { readYouTubeMetadata } from "./youtube";
 import { AppError } from "./app-errors";
+import { assertPlayableAudio } from "./audio-support";
+vi.mock("./audio-support", async importOriginal => ({...await importOriginal<typeof import("./audio-support")>(), assertPlayableAudio: vi.fn()}));
 import type { Playlist, Track } from "./types";
 
 vi.mock("./storage", () => ({
@@ -48,6 +50,7 @@ function Harness() {
 }
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(assertPlayableAudio).mockResolvedValue(undefined);
   vi.mocked(readYouTubeMetadata).mockResolvedValue({ title: "Video title", artist: "Video channel", artwork: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" });
   vi.mocked(storage.tracks).mockResolvedValue([]);
   vi.mocked(storage.playlists).mockResolvedValue([]);
@@ -394,4 +397,47 @@ it("skips an unresponsive original file read and continues with the next file", 
   expect(tracks[0].localFile?.path).toBe("다음.mp3");
   expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("1곡은 연결하지 못했어요"));
   expect(library.busy).toBe("");
+});
+
+it("skips an unsupported local file before storage or BPM analysis and imports the next one", async () => {
+  vi.mocked(readTrack).mockRejectedValueOnce(new AppError("unsupported-audio", "Unsupported codec"));
+  await act(async () => library.importFiles([new File(["bad"], "bad.mp4"), new File(["good"], "good.mp3")]));
+  expect(storage.addTrack).toHaveBeenCalledOnce();
+  expect(analyzeAudio).toHaveBeenCalledOnce();
+  expect(tracks).toHaveLength(1);
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("재생 불가 또는 확인 실패 1곡 제외: bad.mp4"));
+  expect(library.busy).toBe("");
+});
+it("does not create a folder reference for unsupported media and continues with the next file", async () => {
+  folderPicker([{name: "bad.mp4"}, {name: "good.mp3"}]);
+  vi.mocked(readTrack).mockRejectedValueOnce(new AppError("unsupported-audio", "No audio"));
+  await act(async () => library.importFolder());
+  expect(storage.addLinkedTrack).toHaveBeenCalledOnce();
+  expect(tracks[0].localFile?.path).toBe("good.mp3");
+  expect(analyzeAudio).toHaveBeenCalledOnce();
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("1곡 제외: bad.mp4"));
+});
+it("never turns an unsupported direct music link into a saved fallback link", async () => {
+  vi.mocked(fetchAudio).mockResolvedValueOnce(new Blob(["bad"]));
+  vi.mocked(readTrack).mockRejectedValueOnce(new AppError("unsupported-audio", "Unsupported codec"));
+  await act(async () => library.setUrlInput("https://example.com/bad.mp4"));
+  await act(async () => library.importUrl({preventDefault() {}} as FormEvent));
+  expect(library.urlError).toBe("Unsupported codec");
+  expect(storage.addTrack).not.toHaveBeenCalled();
+});
+it("rejects an unplayable CORS-blocked link rather than saving an unverified fallback", async () => {
+  vi.mocked(fetchAudio).mockRejectedValueOnce(new Error("CORS"));
+  vi.mocked(assertPlayableAudio).mockRejectedValueOnce(new AppError("unsupported-audio", "Unsupported codec"));
+  await act(async () => library.setUrlInput("https://example.com/bad.mp4"));
+  await act(async () => library.importUrl({preventDefault() {}} as FormEvent));
+  expect(assertPlayableAudio).toHaveBeenCalledWith("https://example.com/bad.mp4");
+  expect(storage.addTrack).not.toHaveBeenCalled();
+});
+it("validates imported JSON links before committing any of them", async () => {
+  const urlTrack = {...song, source: "url" as const, url: "https://example.com/bad.mp4"};
+  vi.mocked(assertPlayableAudio).mockRejectedValueOnce(new AppError("unsupported-audio", "Unsupported codec"));
+  await act(async () => library.importLinkFile(new File([exportLinkTracks([createYouTubeTrack("M7lc1UVf-VE", "Video"), urlTrack])], "links.json")));
+  expect(storage.addTracks).not.toHaveBeenCalled();
+  expect(tracks).toEqual([]);
+  expect(library.urlError).toContain("Unsupported codec");
 });

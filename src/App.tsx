@@ -237,7 +237,7 @@ export default function App() {
         ref={fileRef}
         type="file"
         multiple
-        accept="audio/*,.flac,.m4a,.opus,.aiff,.aif"
+        accept="audio/*,.mp4,.webm,.flac,.m4a,.opus,.aiff,.aif"
         hidden
         onChange={(e) => void importFiles([...(e.target.files || [])])}
       />

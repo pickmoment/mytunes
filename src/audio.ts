@@ -1,3 +1,5 @@
+import type { IFormat } from "music-metadata";
+import { assertPlayableAudio } from "./audio-support";
 import { readAudioMetadata } from "./metadata-reader";
 import { withTimeout } from "./task-timeout";
 import type { Track } from "./types";
@@ -25,6 +27,7 @@ export async function readTrack(
   source: Track["source"],
   url?: string,
 ): Promise<Track> {
+  let parsedFormat: IFormat | undefined;
   const track: Track = {
     id: crypto.randomUUID(),
     title: name.replace(/\.[^.]+$/, "") || "제목 없는 트랙",
@@ -46,6 +49,9 @@ export async function readTrack(
     const { common, format, native } = await readAudioMetadata(blob, {
       duration: true,
     });
+    parsedFormat = format;
+    if (format.hasAudio === false || (format.hasVideo === true && (format.numberOfChannels ?? 0) <= 0 && (format.sampleRate ?? 0) <= 0))
+      throw new AppError("unsupported-audio", "오디오 트랙이 없는 파일은 추가할 수 없어요.");
     track.title = common.title || track.title;
     track.artist = common.artist || track.artist;
     track.album = common.album || "";
@@ -80,10 +86,12 @@ export async function readTrack(
     )
       track.artwork = `data:${picture.format};base64,${toBase64(picture.data)}`;
   } catch (error) {
+    if (error instanceof AppError && error.code === "unsupported-audio") throw error;
     track.note = error instanceof AppError && error.code === "metadata-timeout"
       ? error.message
       : "일부 태그를 읽지 못했습니다. 트랙 정보에서 직접 편집할 수 있어요.";
   }
+  await assertPlayableAudio(blob, parsedFormat);
   const cleaned = clearInvalidBpm(track);
   return { ...cleaned, initialInfo: captureTrackInfo(cleaned) };
 }

@@ -1,3 +1,4 @@
+import { assertPlayableAudio, isAudioValidationError } from "./audio-support";
 import type { Track } from "./types";
 import { analyzeAudio, fetchAudio, readTrack } from "./audio";
 import { clearInvalidBpm } from "./bpm-policy";
@@ -51,7 +52,8 @@ export async function readMusicLink(input: string, customTitle = ""): Promise<{t
     blob = await fetchAudio(url.href);
     track = await readTrack(blob, name, "url", url.href);
   } catch (error) {
-    if (error instanceof AppError && error.code === "not-audio") throw error;
+    if (isAudioValidationError(error) || (error instanceof AppError && error.code === "not-audio")) throw error;
+    await assertPlayableAudio(url.href);
     track = {
       id: crypto.randomUUID(), title: name.replace(/\.[^.]+$/, ""), artist: "알 수 없는 아티스트", album: "", genre: "", duration: 0,
       source: "url", url: url.href, format: "LINK", size: 0, favorite: false, addedAt: Date.now(), analysis: "unavailable",

@@ -1,3 +1,4 @@
+vi.mock("./audio-support", () => ({ assertPlayableAudio: vi.fn().mockResolvedValue(undefined) }));
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { METADATA_TIMEOUT_MS, readAudioMetadata } from "./metadata-reader";
 import { readTrack } from "./audio";

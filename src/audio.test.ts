@@ -1,3 +1,4 @@
+vi.mock("./audio-support", () => ({ assertPlayableAudio: vi.fn().mockResolvedValue(undefined) }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { parseBlob } = vi.hoisted(() => ({ parseBlob: vi.fn() }));
 vi.mock("./metadata-reader", () => ({ readAudioMetadata: parseBlob }));
@@ -162,4 +163,9 @@ it.each(["stalled", "success"])("cleans up a %s BPM worker within the complete a
   expect(worker.terminate).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([{hasAudio: false}, {hasAudio: true, hasVideo: true, trackInfo: [{codecName: "avc1"}]}])("rejects a file whose parsed tracks contain no audio: %j", async format => {
+  parseBlob.mockResolvedValue({common: {}, format});
+  await expect(readTrack(new Blob(), "video.mp4", "local")).rejects.toMatchObject({code: "unsupported-audio"});
 });
