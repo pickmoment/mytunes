@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { parseBlob } = vi.hoisted(() => ({ parseBlob: vi.fn() }));
-vi.mock("music-metadata", () => ({ parseBlob }));
+vi.mock("./metadata-reader", () => ({ readAudioMetadata: parseBlob }));
 import { analyzeAudio, fetchAudio, readInitialTrackInfo, readTrack } from "./audio";
 import type { Track } from "./types";
 
 beforeEach(() => vi.resetAllMocks());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe("BPM tag import", () => {
   it.each([19200, 0, -108, Infinity, NaN, 39.9, 240.1])(
     "routes an invalid %s BPM tag to audio analysis",
@@ -82,4 +82,84 @@ it("refreshes all Dropbox metadata from the source even when initial values were
   expect(removed.lyricsStatus).toBe("none");
   expect(existing.title).toBe("Old");
   expect(existing.artwork).toBe("old-cover");
+});
+
+describe("bounded audio analysis", () => {
+  function decoder() {
+    const context = { decodeAudioData: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
+    vi.stubGlobal("AudioContext", class { constructor() { return context; } });
+    return context;
+  }
+  it("times out a stalled M4A decoder, starts cleanup, and blocks late rendering", async () => {
+    vi.useFakeTimers();
+    const context = decoder();
+    let finish!: (buffer: {duration: number}) => void;
+    context.decodeAudioData.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const offline = vi.fn();
+    vi.stubGlobal("OfflineAudioContext", offline);
+    // A stuck close() must not hold the import queue either.
+    context.close.mockReturnValue(new Promise(() => {}));
+    const assertion = expect(analyzeAudio(new Blob(["M4A"]))).rejects.toMatchObject({code: "audio-analysis-timeout"});
+    await vi.advanceTimersByTimeAsync(30000);
+    await assertion;
+    expect(context.close).toHaveBeenCalledOnce();
+    finish({duration: 120});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(offline).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("also bounds file byte reads and does not decode after a late read", async () => {
+    vi.useFakeTimers();
+    const context = decoder();
+    let finish!: (bytes: ArrayBuffer) => void;
+    const blob = {size: 5, arrayBuffer: () => new Promise<ArrayBuffer>(resolve => { finish = resolve; })} as Blob;
+    const assertion = expect(analyzeAudio(blob)).rejects.toMatchObject({code: "audio-analysis-timeout"});
+    await vi.advanceTimersByTimeAsync(30000);
+    await assertion;
+    finish(new ArrayBuffer(5));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(context.decodeAudioData).not.toHaveBeenCalled();
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+  it("bounds offline rendering as part of the same deadline", async () => {
+    vi.useFakeTimers();
+    const context = decoder();
+    context.decodeAudioData.mockResolvedValue({duration: 120});
+    const input = { connect: vi.fn(), start: vi.fn(), buffer: undefined };
+    const filter = { connect: vi.fn(), frequency: {value: 0} };
+    vi.stubGlobal("OfflineAudioContext", class {
+      createBufferSource() { return input; }
+      createBiquadFilter() { return filter; }
+      startRendering() { return new Promise(() => {}); }
+    });
+    const assertion = expect(analyzeAudio(new Blob(["audio"]))).rejects.toMatchObject({code: "audio-analysis-timeout"});
+    await vi.advanceTimersByTimeAsync(30000);
+    await assertion;
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+});
+
+it.each(["stalled", "success"])("cleans up a %s BPM worker within the complete analysis deadline", async (mode) => {
+  vi.useFakeTimers();
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class {
+    decodeAudioData() { return Promise.resolve({duration: 20}); }
+    close = close;
+  });
+  vi.stubGlobal("OfflineAudioContext", class {
+    createBufferSource() { return {connect() {}, start() {}}; }
+    createBiquadFilter() { return {connect() {}, frequency: {value: 0}}; }
+    startRendering() { return Promise.resolve({getChannelData: () => new Float32Array([0,1,0]), sampleRate: 11025}); }
+  });
+  const worker = {terminate: vi.fn(), onmessage: undefined as undefined | ((event: {data: number}) => void), postMessage: vi.fn()};
+  vi.stubGlobal("Worker", class { constructor() { return worker; } });
+  const pending = analyzeAudio(new Blob(["audio"]));
+  const assertion = mode === "stalled" ? expect(pending).rejects.toMatchObject({code: "audio-analysis-timeout"}) : expect(pending).resolves.toEqual({duration: 20, bpm: 110});
+  await vi.advanceTimersByTimeAsync(0);
+  if (mode === "success") worker.onmessage!({data: 110});
+  else await vi.advanceTimersByTimeAsync(30000);
+  await assertion;
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
 });

@@ -10,6 +10,7 @@ export interface MusicDirectoryHandle {
   name: string;
   values(): AsyncIterableIterator<MusicFileHandle | MusicDirectoryHandle>;
   isSameEntry(other: MusicDirectoryHandle): Promise<boolean>;
+  requestPermission(options: { mode: "read" }): Promise<PermissionState>;
 }
 export interface LinkedAudioFile {
   id: string;
@@ -34,12 +35,30 @@ export async function* folderAudioFiles(directory: MusicDirectoryHandle, prefix 
     else if (/\.(mp3|flac|wav|m4a|ogg|oga|opus|aac|aif|aiff|webm|mp4)$/i.test(entry.name)) yield { handle: entry, path };
   }
 }
+export class LocalFileAccessError extends Error {
+  constructor(readonly file: LinkedAudioFile, readonly reason: "permission" | "unavailable") {
+    super(reason === "permission"
+      ? "음악 폴더에 접근할 권한이 필요해요. 폴더 접근 허용 버튼을 눌러 주세요."
+      : "원본 파일을 찾거나 읽을 수 없어요. 파일 위치를 확인한 뒤 같은 폴더를 다시 연결해 주세요.");
+    this.name = "LocalFileAccessError";
+  }
+}
+function accessError(file: LinkedAudioFile, error: unknown): LocalFileAccessError {
+  if (error instanceof LocalFileAccessError) return error;
+  return new LocalFileAccessError(file,
+    error instanceof DOMException && error.name === "NotAllowedError" ? "permission" : "unavailable");
+}
+// Invoke from a button click with an already loaded handle, before awaiting any
+// storage work, so the browser still has the required transient user activation.
+export function requestLinkedAudioAccess(file: LinkedAudioFile): Promise<PermissionState> {
+  return file.directoryHandle.requestPermission({ mode: "read" });
+}
 export async function readLinkedAudio(file: LinkedAudioFile): Promise<File> {
   try {
     if (await file.fileHandle.queryPermission({ mode: "read" }) !== "granted")
-      throw new Error("permission");
+      throw new LocalFileAccessError(file, "permission");
     return await file.fileHandle.getFile();
-  } catch {
-    throw new Error("원본 파일에 접근할 수 없어요. 음악 추가 → 폴더 연결에서 같은 폴더를 다시 선택해 주세요. 파일을 이동·삭제했다면 원래 위치도 확인해 주세요.");
+  } catch (error) {
+    throw accessError(file, error);
   }
 }

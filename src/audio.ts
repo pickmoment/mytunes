@@ -1,4 +1,5 @@
-import { parseBlob } from "music-metadata";
+import { readAudioMetadata } from "./metadata-reader";
+import { withTimeout } from "./task-timeout";
 import type { Track } from "./types";
 import { clearInvalidBpm, isPlausibleBpm } from "./bpm-policy";
 import { extractEmbeddedLyrics, LYRICS_VERSION } from "./lyrics";
@@ -42,7 +43,7 @@ export async function readTrack(
     analysis: "pending",
   };
   try {
-    const { common, format, native } = await parseBlob(blob, {
+    const { common, format, native } = await readAudioMetadata(blob, {
       duration: true,
     });
     track.title = common.title || track.title;
@@ -78,9 +79,10 @@ export async function readTrack(
       /^image\/(jpeg|png|webp|gif)$/i.test(picture.format)
     )
       track.artwork = `data:${picture.format};base64,${toBase64(picture.data)}`;
-  } catch {
-    track.note =
-      "일부 태그를 읽지 못했습니다. 트랙 정보에서 직접 편집할 수 있어요.";
+  } catch (error) {
+    track.note = error instanceof AppError && error.code === "metadata-timeout"
+      ? error.message
+      : "일부 태그를 읽지 못했습니다. 트랙 정보에서 직접 편집할 수 있어요.";
   }
   const cleaned = clearInvalidBpm(track);
   return { ...cleaned, initialInfo: captureTrackInfo(cleaned) };
@@ -121,58 +123,53 @@ export async function readInitialTrackInfo(track: Track) {
   return captureTrackInfo(original);
 }
 export async function readEmbeddedLyrics(blob: Blob) {
-  const metadata = await parseBlob(blob, { duration: false, skipCovers: true });
+  const metadata = await readAudioMetadata(blob, { duration: false, skipCovers: true });
   return extractEmbeddedLyrics(metadata.common.lyrics, metadata.native);
 }
+export const ANALYSIS_TIMEOUT_MS = 30000;
 export async function analyzeAudio(
   blob: Blob,
 ): Promise<{ bpm?: number; duration: number }> {
   if (blob.size > 100 * 1024 * 1024)
     throw new AppError("audio-too-large", "100MB를 초과해 자동 BPM 분석을 건너뛰었습니다.");
   const context = new AudioContext();
+  const stopped = new AbortController();
+  let worker: Worker | undefined;
   try {
-    const buffer = await context.decodeAudioData(await blob.arrayBuffer());
-    const length = Math.min(buffer.duration, 120);
-    const offline = new OfflineAudioContext(
-      1,
-      Math.ceil(length * 11025),
-      11025,
-    );
-    const input = offline.createBufferSource();
-    input.buffer = buffer;
-    const lowpass = offline.createBiquadFilter();
-    lowpass.type = "lowpass";
-    lowpass.frequency.value = 180;
-    input.connect(lowpass);
-    lowpass.connect(offline.destination);
-    input.start(0, Math.min(10, Math.max(0, buffer.duration - length)));
-    const rendered = await offline.startRendering();
-    const samples = rendered.getChannelData(0).slice();
-    const bpm = await new Promise<number | undefined>((resolve, reject) => {
-      const worker = new Worker(new URL("./bpm.worker.ts", import.meta.url), {
-        type: "module",
+    return await withTimeout(async () => {
+      const bytes = await blob.arrayBuffer();
+      stopped.signal.throwIfAborted();
+      const buffer = await context.decodeAudioData(bytes);
+      stopped.signal.throwIfAborted();
+      const length = Math.min(buffer.duration, 120);
+      if (!Number.isFinite(length) || length <= 0) throw new Error("음원 길이를 확인할 수 없습니다.");
+      const offline = new OfflineAudioContext(1, Math.ceil(length * 11025), 11025);
+      const input = offline.createBufferSource();
+      input.buffer = buffer;
+      const lowpass = offline.createBiquadFilter();
+      lowpass.type = "lowpass";
+      lowpass.frequency.value = 180;
+      input.connect(lowpass);
+      lowpass.connect(offline.destination);
+      input.start(0, Math.min(10, Math.max(0, buffer.duration - length)));
+      const rendered = await offline.startRendering();
+      stopped.signal.throwIfAborted();
+      const samples = rendered.getChannelData(0).slice();
+      const bpm = await new Promise<number | undefined>((resolve, reject) => {
+        worker = new Worker(new URL("./bpm.worker.ts", import.meta.url), { type: "module" });
+        worker.onmessage = (event) => resolve(event.data);
+        worker.onerror = () => reject(new Error("BPM 분석 실패"));
+        worker.onmessageerror = () => reject(new Error("BPM 분석 결과를 읽지 못했습니다."));
+        worker.postMessage({ samples, sampleRate: rendered.sampleRate }, [samples.buffer]);
       });
-      const timeout = setTimeout(() => {
-        worker.terminate();
-        reject(new Error("BPM 분석 시간 초과"));
-      }, 30000);
-      worker.onmessage = (e) => {
-        clearTimeout(timeout);
-        worker.terminate();
-        resolve(e.data);
-      };
-      worker.onerror = () => {
-        clearTimeout(timeout);
-        worker.terminate();
-        reject(new Error("BPM 분석 실패"));
-      };
-      worker.postMessage({ samples, sampleRate: rendered.sampleRate }, [
-        samples.buffer,
-      ]);
-    });
-    return { bpm, duration: buffer.duration };
+      return { bpm, duration: buffer.duration };
+    }, ANALYSIS_TIMEOUT_MS, new AppError("audio-analysis-timeout", "음원 해독·BPM 분석 시간이 초과되어 자동 분석을 건너뛰었어요. 재생을 시도하거나 BPM을 직접 입력해 주세요."));
   } finally {
-    await context.close();
+    stopped.abort();
+    worker?.terminate();
+    // A decoder's close() can also stall. Start releasing it without making the
+    // folder import wait for the browser's cleanup or a late decode completion.
+    try { void context.close().catch(() => {}); } catch { /* Already closed. */ }
   }
 }
 export async function fetchAudio(url: string, fresh = false): Promise<Blob> {

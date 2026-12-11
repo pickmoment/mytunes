@@ -458,3 +458,5 @@
 }
 .folder-link-option p { margin: 6px 0 0; }
 .folder-link-option button { white-space: normal; }
+
+.local-file-access-path p { min-width: 0; overflow-wrap: anywhere; }

@@ -569,6 +569,7 @@ export default function App() {
         lyricsOpen={lyricsOpen}
         queueOpen={queueOpen}
         onFavorite={(track) => void toggleFavorite(track)}
+        onReconnectFolder={() => { playback.dismissLocalFileAccess(); void importer.importFolder(); }}
         onAddMarker={addMarkerAt}
         onDeleteMarker={library.deleteMarker}
         onRenameMarker={library.renameMarker}

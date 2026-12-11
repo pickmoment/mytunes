@@ -12,6 +12,7 @@ import type { ResumeOptions } from "./usePlaybackSession";
 import { useSleepTimer } from "./useSleepTimer";
 import { useSegmentLoop } from "./useSegmentLoop";
 import { normalizeDropboxUrl } from "./dropbox";
+import { LocalFileAccessError, requestLinkedAudioAccess } from "./local-files";
 
 interface PlaybackOptions {
   ready?: boolean;
@@ -34,6 +35,7 @@ export function usePlayback({
   const [queue, setQueue] = useState<string[]>([]);
   const [currentId, setCurrentId] = useState<string>();
   const [playing, setPlaying] = useState(false);
+  const [localFileAccess, setLocalFileAccess] = useState<{ error: LocalFileAccessError; trackId: string; resume?: ResumeOptions }>();
   const [playbackRate, setPlaybackRate] = useState(savedSession?.playbackRate ?? 1);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(savedSession?.volume ?? 0.7);
@@ -95,6 +97,7 @@ export function usePlayback({
       audio = audioRef.current;
     if (!track || !audio) return;
     const requestId = ++playRequest.current;
+    setLocalFileAccess(undefined);
     sleepPausedRef.current = false;
     if (id !== getMedia()?.dataset.trackId) {
       clearSegmentLoop();
@@ -144,8 +147,11 @@ export function usePlayback({
         track.blob ??
         (track.source === "local" ? await storage.blob(id) : undefined);
     } catch (error) {
-      if (requestId === playRequest.current)
-        notify(track.localFile && error instanceof Error ? error.message : "음악 파일을 읽지 못했습니다. 다시 시도해 주세요.", track.localFile ? 8000 : undefined);
+      if (requestId === playRequest.current) {
+        if (error instanceof LocalFileAccessError)
+          setLocalFileAccess({ error, trackId: id, resume });
+        else notify(track.localFile && error instanceof Error ? error.message : "음악 파일을 읽지 못했습니다. 다시 시도해 주세요.", track.localFile ? 8000 : undefined);
+      }
       return;
     }
     if (
@@ -190,6 +196,30 @@ export function usePlayback({
         );
       }
     }
+  }
+  async function grantLocalFileAccess(): Promise<string | undefined> {
+    if (!localFileAccess) return;
+    const blocked = localFileAccess;
+    const requestId = playRequest.current;
+    try {
+      const permission = await requestLinkedAudioAccess(blocked.error.file);
+      if (requestId !== playRequest.current) return;
+      if (permission !== "granted")
+        return "폴더 접근이 허용되지 않았어요. 다시 허용하거나 브라우저의 사이트 권한 설정을 확인해 주세요.";
+      setLocalFileAccess(undefined);
+      await startTrack(blocked.trackId, undefined, blocked.resume);
+    } catch (error) {
+      if (requestId !== playRequest.current) return;
+      if (error instanceof DOMException && error.name === "NotFoundError") {
+        setLocalFileAccess({ ...blocked, error: new LocalFileAccessError(blocked.error.file, "unavailable") });
+        return;
+      }
+      return "권한을 요청하지 못했어요. 폴더 접근 허용 버튼을 다시 누르거나 브라우저의 사이트 권한 설정을 확인해 주세요.";
+    }
+  }
+  function dismissLocalFileAccess() {
+    ++playRequest.current;
+    setLocalFileAccess(undefined);
   }
   async function recordPlayback() {
     const audio = getMedia();
@@ -383,6 +413,9 @@ export function usePlayback({
     onLoadedMetadata: () => { if (!youtubeRef.current) mediaEvents.onLoadedMetadata(); },
   };
   return {
+    localFileAccess,
+    grantLocalFileAccess,
+    dismissLocalFileAccess,
     youtube,
     getMediaElement,
     audioRef,

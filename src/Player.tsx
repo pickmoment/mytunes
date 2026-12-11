@@ -28,6 +28,7 @@ import PlaybackSpeed from "./PlaybackSpeed";
 import MarkerControls from "./MarkerControls";
 import { trackMarkers } from "./markers";
 import PlayerWaveform from "./PlayerWaveform";
+import LocalFileAccessDialog from "./LocalFileAccessDialog";
 import type { YouTubePlayerControls } from "./YouTubePlayer";
 const YouTubePlayer = lazy(() => import("./YouTubePlayer"));
 
@@ -39,6 +40,7 @@ interface PlayerProps {
   lyricsOpen: boolean;
   queueOpen: boolean;
   onFavorite: (track: Track) => void;
+  onReconnectFolder: () => void;
   onAddMarker: (id: string, time: number) => Promise<boolean>;
   onDeleteMarker: (id: string, markerId: string) => Promise<boolean>;
   onRenameMarker: (id: string, markerId: string, title: string) => Promise<boolean>;
@@ -53,6 +55,7 @@ export default function Player({
   lyricsOpen,
   queueOpen,
   onFavorite,
+  onReconnectFolder,
   onAddMarker,
   onDeleteMarker,
   onRenameMarker,
@@ -345,6 +348,13 @@ export default function Player({
           audio={getAudioElement}
         />}
       </footer>
+      {playback.localFileAccess && <LocalFileAccessDialog
+        key={`${playback.localFileAccess.trackId}:${playback.localFileAccess.error.reason}`}
+        error={playback.localFileAccess.error}
+        onAllow={playback.grantLocalFileAccess}
+        onReconnect={onReconnectFolder}
+        close={playback.dismissLocalFileAccess}
+      />}
       <audio ref={audioRef} {...playback.audioEvents} />
     </>
   );

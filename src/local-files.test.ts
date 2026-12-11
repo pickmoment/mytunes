@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { folderAudioFiles, pickMusicFolder, readLinkedAudio, supportsFolderLinking, type MusicDirectoryHandle, type MusicFileHandle } from "./local-files";
+import { folderAudioFiles, pickMusicFolder, readLinkedAudio, requestLinkedAudioAccess, LocalFileAccessError, supportsFolderLinking, type MusicDirectoryHandle, type MusicFileHandle } from "./local-files";
 
 function file(name: string): MusicFileHandle {
   return { kind: "file", name, getFile: vi.fn().mockResolvedValue(new Blob(["audio"])), queryPermission: vi.fn().mockResolvedValue("granted") };
 }
 function folder(name: string, entries: (MusicDirectoryHandle | MusicFileHandle)[]): MusicDirectoryHandle {
-  return { kind: "directory", name, isSameEntry: vi.fn(), async *values() { yield* entries; } };
+  return { kind: "directory", name, isSameEntry: vi.fn(), requestPermission: vi.fn().mockResolvedValue("granted"), async *values() { yield* entries; } };
 }
 afterEach(() => vi.unstubAllGlobals());
 it("walks nested folders, keeps Korean paths, and excludes non-audio files", async () => {
@@ -34,9 +34,27 @@ it("reads a fresh original file on each use without requesting permissions in th
   await readLinkedAudio(linked);
   expect(handle.getFile).toHaveBeenCalledTimes(2);
   vi.mocked(handle.queryPermission).mockResolvedValue("prompt");
-  await expect(readLinkedAudio(linked)).rejects.toThrow("같은 폴더를 다시 선택");
+  await expect(readLinkedAudio(linked)).rejects.toMatchObject({reason: "permission"});
   expect(handle.getFile).toHaveBeenCalledTimes(2);
   vi.mocked(handle.queryPermission).mockResolvedValue("granted");
   vi.mocked(handle.getFile).mockRejectedValue(new DOMException("missing", "NotFoundError"));
-  await expect(readLinkedAudio(linked)).rejects.toThrow("이동·삭제");
+  await expect(readLinkedAudio(linked)).rejects.toMatchObject({reason: "unavailable"});
+});
+
+it("requests read permission on the saved directory immediately without opening a picker", async () => {
+  const directory = folder("Music", []);
+  const linked = {id: "one", folderId: "folder", directoryHandle: directory, fileHandle: file("song.mp3")};
+  const pending = requestLinkedAudioAccess(linked);
+  expect(directory.requestPermission).toHaveBeenCalledWith({mode: "read"});
+  expect(await pending).toBe("granted");
+  vi.mocked(directory.requestPermission).mockResolvedValueOnce("denied");
+  expect(await requestLinkedAudioAccess(linked)).toBe("denied");
+});
+it("distinguishes a permission revoked during getFile from a missing original", async () => {
+  const handle = file("song.mp3");
+  const linked = {id: "one", folderId: "folder", directoryHandle: folder("Music", []), fileHandle: handle};
+  vi.mocked(handle.getFile).mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+  const error = await readLinkedAudio(linked).catch(error => error);
+  expect(error).toBeInstanceOf(LocalFileAccessError);
+  expect(error).toMatchObject({reason: "permission", file: linked});
 });

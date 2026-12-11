@@ -29,7 +29,7 @@ export async function analyzeLinkTrack(track: Track, blob: Blob): Promise<Track>
   } catch (e) {
     analyzed.analysis = "unavailable";
     analyzed.note =
-      e instanceof AppError && e.code === "audio-too-large"
+      e instanceof AppError && (e.code === "audio-too-large" || e.code === "audio-analysis-timeout")
         ? e.message
         : "브라우저에서 분석할 수 없는 형식입니다. 재생과 BPM 직접 입력을 시도해 보세요.";
   }

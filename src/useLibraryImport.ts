@@ -14,6 +14,8 @@ import { analyzeLinkTrack, readMusicLink } from "./read-music-link";
 import { applyUserEdits } from "./user-track-edits";
 import { validateMarkers } from "./markers";
 import { folderAudioFiles, pickMusicFolder } from "./local-files";
+import { withTimeout } from "./task-timeout";
+import { AppError } from "./app-errors";
 
 interface LibraryImportOptions {
   library: Library;
@@ -40,6 +42,7 @@ export function useLibraryImport({
   const finishAnalysis = useCallback(async (track: Track, blob: Blob) => {
     const analyzed = await analyzeLinkTrack(track, blob);
     await persistTrack(storage.completeAnalysis(track.id, analyzed));
+    return analyzed;
   }, [persistTrack]);
 
   async function importFiles(files: File[]) {
@@ -60,7 +63,7 @@ export function useLibraryImport({
     try {
       for (let i = 0; i < supported.length; i++) {
         const file = supported[i];
-        setBusy(`${i + 1}/${supported.length} · ${file.name} 분석 중`);
+        setBusy(`${i + 1}/${supported.length} · ${file.name} · 곡 정보 읽는 중`);
         const track = await readTrack(file, file.name, "local");
         if (
           tracksRef.current.some(
@@ -76,6 +79,7 @@ export function useLibraryImport({
         }
         if (await addTrack(track)) {
           added++;
+          setBusy(`${i + 1}/${supported.length} · ${file.name} · BPM 분석 중`);
           await finishAnalysis(track, file);
         } else {
           failed++;
@@ -94,7 +98,7 @@ export function useLibraryImport({
     if (busyRef.current || !ready) return;
     busyRef.current = true;
     setBusy("음악 폴더를 선택해 주세요");
-    let added = 0, duplicates = 0, reconnected = 0, failed = 0, scanned = 0;
+    let added = 0, duplicates = 0, reconnected = 0, failed = 0, scanned = 0, analysisSkipped = 0;
     try {
       const directory = await pickMusicFolder();
       closeModal();
@@ -111,7 +115,7 @@ export function useLibraryImport({
       }
       folderId ??= crypto.randomUUID();
       for await (const { handle, path } of folderAudioFiles(directory)) {
-        setBusy(`${++scanned} · ${path} 확인 중`);
+        setBusy(`${++scanned} · ${path} · 파일 읽는 중`);
         try {
           const existing = tracksRef.current.find(t => t.localFile?.folderId === folderId && t.localFile.path === path);
           if (existing) {
@@ -119,7 +123,9 @@ export function useLibraryImport({
             reconnected++;
             continue;
           }
-          const file = await handle.getFile();
+          const file = await withTimeout(() => handle.getFile(), 15000,
+            new AppError("file-read-timeout", "원본 파일 읽기 시간이 초과되었습니다."));
+          setBusy(`${scanned} · ${path} · 곡 정보 읽는 중`);
           const metadata = await readTrack(file, file.name, "local");
           if (tracksRef.current.some(t => t.source === "local" && t.size === metadata.size && t.title === metadata.title && t.artist === metadata.artist)) {
             duplicates++;
@@ -131,12 +137,13 @@ export function useLibraryImport({
           }), true);
           if (saved) {
             added++;
-            await finishAnalysis(track, file);
+            setBusy(`${scanned} · ${path} · BPM 분석 중`);
+            if ((await finishAnalysis(track, file)).analysis === "unavailable") analysisSkipped++;
           } else failed++;
         } catch { failed++; }
       }
       notify(!scanned ? "이 폴더에서 지원하는 음악 파일을 찾지 못했어요." :
-        `${added}곡을 원본 파일에 연결했어요.${reconnected ? ` 기존 ${reconnected}곡을 다시 연결했어요.` : ""}${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${failed ? ` ${failed}곡은 연결하지 못했어요. 파일 접근 권한과 저장 공간을 확인해 주세요.` : ""}`);
+        `${added}곡을 원본 파일에 연결했어요.${reconnected ? ` 기존 ${reconnected}곡을 다시 연결했어요.` : ""}${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${analysisSkipped ? ` ${analysisSkipped}곡은 자동 분석을 마치지 못했어요. 음악 디테일에서 확인해 주세요.` : ""}${failed ? ` ${failed}곡은 연결하지 못했어요. 파일 접근 권한과 저장 공간을 확인해 주세요.` : ""}`);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError"))
         notify(error instanceof Error ? error.message : "폴더에 접근하지 못했어요. 다시 선택해 주세요.");

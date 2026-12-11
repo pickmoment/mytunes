@@ -74,7 +74,7 @@ export default function AddMusicDialog({
               <FolderOpen size={17} />폴더 연결 · 다시 연결
             </button>
             <small>{supportsFolderLinking()
-              ? "다음 방문에 접근 권한이 필요하면 같은 폴더를 다시 선택해 주세요. 파일을 이동·삭제하면 재생할 수 없어요."
+              ? "권한이 필요하면 재생 시 ‘폴더 접근 허용’을 눌러 주세요. 파일을 이동·삭제했을 때는 폴더를 다시 연결해 주세요."
               : "폴더 연결은 데스크톱 Chrome·Edge에서 지원해요. 이 브라우저에서는 위의 파일 추가를 이용해 주세요."}</small>
           </div>
           <div className="info-callout">

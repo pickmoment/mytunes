@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlayback, type Playback } from "./usePlayback";
 import { useAudioPosition } from "./useAudioPosition";
 import { storage } from "./storage";
+import { LocalFileAccessError } from "./local-files";
 import { PLAYBACK_SESSION_KEY, readPlaybackSession } from "./playback-session";
 import type { PlaybackSession } from "./playback-session";
 import type { Track } from "./types";
@@ -606,4 +607,77 @@ it("announces the latest marker name or chronological number for direct jumps, a
     player.seekToMarker(1);
   });
   expect(notify).toHaveBeenCalledTimes(3);
+});
+
+function blockedLocalFile(reason: "permission" | "unavailable" = "permission") {
+  const file = {
+    id: "one", folderId: "folder",
+    directoryHandle: {kind: "directory" as const, name: "음악", requestPermission: vi.fn().mockResolvedValue("granted"), isSameEntry: vi.fn(), async *values() {}},
+    fileHandle: {kind: "file" as const, name: "노래.mp3", getFile: vi.fn(), queryPermission: vi.fn()},
+  };
+  return new LocalFileAccessError(file, reason);
+}
+it("requests permission only on an explicit action and retries the requested song without reselection", async () => {
+  const error = blockedLocalFile();
+  vi.mocked(storage.blob).mockRejectedValueOnce(error);
+  await act(async () => player.startTrack("one", ["two", "one"]));
+  expect(player.localFileAccess).toMatchObject({error, trackId: "one"});
+  expect(error.file.directoryHandle.requestPermission).not.toHaveBeenCalled();
+  expect(play).not.toHaveBeenCalled();
+  await act(async () => {
+    const pending = player.grantLocalFileAccess();
+    expect(error.file.directoryHandle.requestPermission).toHaveBeenCalledWith({mode: "read"});
+    await pending;
+  });
+  expect(player.localFileAccess).toBeUndefined();
+  expect(player.currentId).toBe("one");
+  expect(player.queue).toEqual(["two", "one"]);
+  expect(storage.blob).toHaveBeenCalledTimes(2);
+  expect(play).toHaveBeenCalledOnce();
+});
+it("keeps permission denial retryable without changing the queue or reopening the original", async () => {
+  const error = blockedLocalFile();
+  vi.mocked(error.file.directoryHandle.requestPermission).mockResolvedValueOnce("denied");
+  vi.mocked(storage.blob).mockRejectedValueOnce(error);
+  await act(async () => player.startTrack("one", ["two", "one"]));
+  await act(async () => expect(await player.grantLocalFileAccess()).toContain("허용되지 않았어요"));
+  expect(player.localFileAccess?.error.reason).toBe("permission");
+  expect(player.queue).toEqual(["two", "one"]);
+  expect(storage.blob).toHaveBeenCalledOnce();
+  await act(async () => player.grantLocalFileAccess());
+  expect(player.currentId).toBe("one");
+});
+it("shows reconnection only when the original remains unavailable after permission is granted", async () => {
+  const error = blockedLocalFile();
+  vi.mocked(storage.blob).mockRejectedValueOnce(error).mockRejectedValueOnce(blockedLocalFile("unavailable"));
+  await act(async () => player.startTrack("one"));
+  await act(async () => player.grantLocalFileAccess());
+  expect(player.localFileAccess?.error.reason).toBe("unavailable");
+  expect(play).not.toHaveBeenCalled();
+});
+it("does not restart an old song when another song starts during the permission request", async () => {
+  const error = blockedLocalFile();
+  let grant!: (permission: PermissionState) => void;
+  vi.mocked(error.file.directoryHandle.requestPermission).mockReturnValue(new Promise(resolve => {grant = resolve;}));
+  vi.mocked(storage.blob).mockRejectedValueOnce(error);
+  await act(async () => player.startTrack("one"));
+  let pending!: Promise<string | undefined>;
+  await act(async () => {pending = player.grantLocalFileAccess();});
+  await act(async () => player.startTrack("two"));
+  await act(async () => {grant("granted"); await pending;});
+  expect(player.currentId).toBe("two");
+  expect(storage.blob).toHaveBeenCalledTimes(2);
+});
+it("cancels pending permission playback when the user dismisses the access dialog", async () => {
+  const error = blockedLocalFile();
+  let grant!: (permission: PermissionState) => void;
+  vi.mocked(error.file.directoryHandle.requestPermission).mockReturnValue(new Promise(resolve => {grant = resolve;}));
+  vi.mocked(storage.blob).mockRejectedValueOnce(error);
+  await act(async () => player.startTrack("one"));
+  let pending!: Promise<string | undefined>;
+  await act(async () => {pending = player.grantLocalFileAccess();});
+  await act(async () => player.dismissLocalFileAccess());
+  await act(async () => {grant("granted");await pending;});
+  expect(player.localFileAccess).toBeUndefined();
+  expect(play).not.toHaveBeenCalled();
 });

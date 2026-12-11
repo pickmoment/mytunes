@@ -62,6 +62,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.resetAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 it("serializes imports while analysis is pending and skips later duplicates", async () => {
@@ -311,14 +312,15 @@ it("allows the full video alongside an imported segment and uses the same identi
   expect(storage.addTracks).toHaveBeenCalledOnce();
 });
 
-function folderPicker(entries: { name: string; file?: File; missing?: boolean }[] = [{ name: "한글.mp3" }]) {
+function folderPicker(entries: { name: string; file?: File; missing?: boolean; stalled?: boolean }[] = [{ name: "한글.mp3" }]) {
   const directory = {
-    kind: "directory" as const, name: "음악", isSameEntry: vi.fn().mockResolvedValue(true),
+    kind: "directory" as const, name: "음악", requestPermission: vi.fn().mockResolvedValue("granted"), isSameEntry: vi.fn().mockResolvedValue(true),
     async *values() {
       for (const entry of entries) yield {
         kind: "file" as const, name: entry.name, queryPermission: vi.fn().mockResolvedValue("granted"),
         getFile: vi.fn().mockImplementation(async () => {
           if (entry.missing) throw new Error("missing");
+          if (entry.stalled) return new Promise<File>(() => {});
           return entry.file ?? new File(["audio"], entry.name, { type: "audio/mpeg" });
         }),
       };
@@ -365,4 +367,31 @@ it("continues past unreadable files and resets the busy state when the folder pi
   await act(async () => library.importFolder());
   expect(library.busy).toBe("");
   expect(notify).toHaveBeenCalledTimes(notifications);
+});
+
+it("keeps a timed-out M4A playable and continues importing the next song", async () => {
+  folderPicker([{name: "문제.m4a"}, {name: "다음.mp3"}]);
+  vi.mocked(readTrack).mockResolvedValueOnce({...song, id: "m4a", title: "문제", format: "M4A"})
+    .mockResolvedValueOnce({...song, id: "next", title: "다음"});
+  vi.mocked(analyzeAudio).mockRejectedValueOnce(new AppError("audio-analysis-timeout", "음원 해독·BPM 분석 시간이 초과되어 자동 분석을 건너뛰었어요."))
+    .mockResolvedValueOnce({duration: 15, bpm: 110});
+  vi.mocked(storage.completeAnalysis).mockImplementation(async (id, result) => ({...tracks.find(track => track.id === id)!, ...result}));
+  await act(async () => library.importFolder());
+  expect(tracks).toHaveLength(2);
+  expect(tracks[0]).toMatchObject({id: "m4a", source: "local", analysis: "unavailable", note: expect.stringContaining("시간이 초과"), localFile: {path: "문제.m4a"}});
+  expect(tracks[1]).toMatchObject({id: "next", analysis: "done", bpm: 110});
+  expect(library.busy).toBe("");
+});
+it("skips an unresponsive original file read and continues with the next file", async () => {
+  vi.useFakeTimers();
+  folderPicker([{name: "offline.m4a", stalled: true}, {name: "다음.mp3"}]);
+  await act(async () => {
+    const pending = library.importFolder();
+    await vi.advanceTimersByTimeAsync(15000);
+    await pending;
+  });
+  expect(storage.addLinkedTrack).toHaveBeenCalledOnce();
+  expect(tracks[0].localFile?.path).toBe("다음.mp3");
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("1곡은 연결하지 못했어요"));
+  expect(library.busy).toBe("");
 });
