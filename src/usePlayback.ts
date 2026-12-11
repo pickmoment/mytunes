@@ -113,8 +113,6 @@ export function usePlayback({
     active?.pause();
     pendingSeek.current = null;
     setPlaying(false);
-    youtubeRef.current = null;
-    setYoutube(undefined);
     if (track.source === "youtube") {
       const videoId = youtubeVideoId(track.url || "");
       if (!videoId) {
@@ -138,6 +136,8 @@ export function usePlayback({
       playbackCounted.current = resume?.counted ?? false;
       return;
     }
+    youtubeRef.current = null;
+    setYoutube(undefined);
     let blob: Blob | undefined;
     try {
       blob =

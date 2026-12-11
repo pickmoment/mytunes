@@ -97,7 +97,6 @@ export default function Player({
     <>
       {youtube && current?.source === "youtube" && (
         <Suspense fallback={null}><YouTubePlayer
-          key={current.id}
           media={youtube.media}
           videoId={youtube.videoId}
           title={current.title}

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import YouTubePlayer from "./YouTubePlayer";
+import YouTubePlayer, { youtubeErrorMessage } from "./YouTubePlayer";
 import { YouTubeMedia, type YouTubeAPIPlayer } from "./youtube-media";
 
 let root: Root;
@@ -10,6 +10,8 @@ let container: HTMLDivElement;
 let options: ConstructorParameters<NonNullable<typeof window.YT>["Player"]>[1];
 let api: YouTubeAPIPlayer;
 let media: YouTubeMedia;
+let activeVideoId: string;
+let videoTime: number;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -17,9 +19,12 @@ beforeEach(() => {
   root = createRoot(container);
   localStorage.clear();
   media = new YouTubeMedia("video");
+  activeVideoId = "M7lc1UVf-VE";
+  videoTime = 0;
   api = {
+    loadVideoById: vi.fn(), cueVideoById: vi.fn(), getVideoData: () => ({video_id: activeVideoId}),
     playVideo: vi.fn(), pauseVideo: vi.fn(), seekTo: vi.fn(),
-    getCurrentTime: () => 0, getDuration: () => 120, getPlayerState: () => 1,
+    getCurrentTime: () => videoTime, getDuration: () => 120, getPlayerState: () => 1,
     setVolume: vi.fn(), mute: vi.fn(), unMute: vi.fn(), setPlaybackRate: vi.fn(),
     getPlaybackRate: () => 1, getAvailablePlaybackRates: () => [1], destroy: vi.fn(),
   };
@@ -38,10 +43,62 @@ afterEach(async () => {
   delete window.YT;
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
-async function render(title = "My video") {
-  await act(async () => root.render(<YouTubePlayer media={media} videoId="M7lc1UVf-VE" title={title} dockTarget={{ current: null }} onStop={() => {}} />));
+async function render(title = "My video", videoId = "M7lc1UVf-VE") {
+  await act(async () => root.render(<YouTubePlayer media={media} videoId={videoId} title={title} dockTarget={{ current: null }} onStop={() => {}} />));
 }
+
+it("recommends localhost for numeric loopback playback errors without describing the video as globally unavailable", () => {
+  expect(youtubeErrorMessage(150, "127.0.0.1")).toContain("같은 포트의 localhost");
+  expect(youtubeErrorMessage(150, "127.0.0.1")).toContain("별도로 저장");
+  expect(youtubeErrorMessage(150, "localhost")).toContain("접속 주소");
+  expect(youtubeErrorMessage(150, "pickmoment.github.io")).toContain("현재 사이트");
+});
+
+it("reuses the iframe for the next background video and ignores events and clock data from the old video", async () => {
+  await render();
+  await act(async () => options.events.onReady({target: api}));
+  const frame = container.querySelector('iframe');
+  const old = media;
+  const ended = vi.fn();
+  media = new YouTubeMedia("next", 30, 45);
+  media.addEventListener('ended', ended);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  videoTime = 119;
+  await render("Next video", "aqz-KE-bpKQ");
+  expect(container.querySelector('iframe')).toBe(frame);
+  expect(frame?.title).toBe("YouTube 영상: Next video");
+  expect(api.destroy).not.toHaveBeenCalled();
+  expect(api.loadVideoById).toHaveBeenCalledWith({videoId: "aqz-KE-bpKQ", startSeconds: 30, endSeconds: 45});
+  expect(old.readyState).toBe(0);
+  await act(async () => {options.events.onStateChange({data: 0}); options.events.onStateChange({data: 1}); vi.advanceTimersByTime(1000);});
+  expect(ended).not.toHaveBeenCalled();
+  expect(media.currentTime).toBe(0);
+  expect(media.readyState).toBe(0);
+  activeVideoId = "aqz-KE-bpKQ"; videoTime = 30;
+  await act(async () => options.events.onStateChange({data: 1}));
+  expect(media.readyState).toBe(4);
+  expect(media.paused).toBe(false);
+  expect(media.duration).toBe(15);
+});
+
+it("uses the latest paused segment if selection changes before the first iframe becomes ready", async () => {
+  await render();
+  const frame = container.querySelector('iframe');
+  media = new YouTubeMedia("resume", 30, 90);
+  media.pause(); media.currentTime = 17;
+  await render("Saved segment", "aqz-KE-bpKQ");
+  await act(async () => options.events.onReady({target: api}));
+  expect(container.querySelector('iframe')).toBe(frame);
+  expect(api.cueVideoById).toHaveBeenCalledWith({videoId: "aqz-KE-bpKQ", startSeconds: 47, endSeconds: 90});
+  expect(api.playVideo).not.toHaveBeenCalled();
+  activeVideoId = "aqz-KE-bpKQ"; videoTime = 47;
+  await act(async () => options.events.onStateChange({data: 5}));
+  expect(media.currentTime).toBe(17);
+  expect(media.paused).toBe(true);
+  expect(api.destroy).not.toHaveBeenCalled();
+});
 it("keeps a visible iframe, handles autoplay blocking, and does not recreate playback when the title changes", async () => {
   await render();
   await act(async () => options.events.onReady({ target: api }));
@@ -57,14 +114,27 @@ it("keeps a visible iframe, handles autoplay blocking, and does not recreate pla
 it("explains embed errors and destroys the old player when retrying", async () => {
   await render();
   await act(async () => options.events.onReady({ target: api }));
-  await act(async () => options.events.onError({ data: 150 }));
-  expect(container.textContent).toContain("외부 재생이 허용되지");
+  await act(async () => options.events.onError({ data: 5 }));
+  expect(container.textContent).toContain("브라우저에서 이 영상을 재생하지 못했어요");
   expect(container.querySelector("a")?.href).toContain("youtube.com/watch?v=M7lc1UVf-VE");
   const retry = [...container.querySelectorAll("button")].find((button) => button.textContent === "다시 시도")!;
   await act(async () => retry.click());
   expect(api.destroy).toHaveBeenCalledOnce();
   await act(async () => options.events.onReady({ target: api }));
   expect(media.readyState).toBe(4);
+});
+it("explains site-specific playback restrictions and keeps recovery available in the waveform area", async () => {
+  await render();
+  await act(async () => options.events.onReady({target: api}));
+  await act(async () => options.events.onError({data: 150}));
+  const panel = container.querySelector('.youtube-panel')!;
+  expect(panel.getAttribute('data-placement')).toBe('dock');
+  expect(panel.classList.contains('has-error')).toBe(true);
+  expect(panel.querySelector('.youtube-message-compact')?.textContent).toContain('현재 환경에서');
+  expect(panel.querySelector('.youtube-message-full')?.textContent).toContain('접속 주소');
+  expect(panel.querySelector('.youtube-message')?.getAttribute('data-error-code')).toBe('150');
+  expect(panel.querySelector('.youtube-error-actions a')?.getAttribute('href')).toBe('https://www.youtube.com/watch?v=M7lc1UVf-VE');
+  expect(panel.querySelector('.youtube-error-actions button')?.textContent).toBe('다시 시도');
 });
 it("offers recovery when the iframe never becomes ready and ignores callbacks after unmount", async () => {
   await render();

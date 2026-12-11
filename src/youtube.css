@@ -23,7 +23,11 @@
 .youtube-resize-handle span { width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); border-radius: 0 0 2px 0; }
 .youtube-resize-handle:focus-visible { outline-offset: -3px; }
 .youtube-message { margin: 0; padding: 8px 10px; font-size: 12px; line-height: 1.6; }
-.youtube-message button { color: var(--accent-text, var(--accent)); text-decoration: underline; }
+.youtube-message p { margin: 0; }
+.youtube-message-compact { display: none; }
+.youtube-message button, .youtube-message a { color: var(--accent-text, var(--accent)); text-decoration: underline; }
+.youtube-error-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; margin-top: 5px; }
+.youtube-error-actions a { display: inline-flex; align-items: center; gap: 4px; }
 .youtube-unavailable { padding: 18px; text-align: center; color: var(--muted); font-size: 12px; line-height: 1.7; }
 
 /* Leave room to scroll the last track above a floating video and its controls. */
@@ -35,4 +39,8 @@ html:has(.youtube-panel[data-placement="floating"]) { scroll-padding-bottom: cal
 .youtube-panel[data-placement="dock"] { display: grid; place-items: center; border: 0; border-radius: 0; box-shadow: none; padding-bottom: 0; background: #000; }
 .youtube-panel[data-placement="dock"] .youtube-video { width: min(100%, calc(var(--youtube-dock-height) * 16 / 9)); height: auto; aspect-ratio: 16 / 9; }
 .youtube-panel[data-placement="dock"] .youtube-heading, .youtube-panel[data-placement="dock"] .youtube-message { display: none; }
+.youtube-panel[data-placement="dock"].has-error .youtube-message { display: flex; position: absolute; inset: 0; flex-direction: column; align-items: center; justify-content: center; padding: 8px; background: var(--surface); color: var(--text-secondary); font-size: 10px; line-height: 1.5; text-align: center; }
+.youtube-panel[data-placement="dock"].has-error .youtube-message-full { display: none; }
+.youtube-panel[data-placement="dock"].has-error .youtube-message-compact { display: block; }
+.youtube-panel[data-placement="dock"].has-error .youtube-error-actions { justify-content: center; }
 @media (max-width: 640px) { :root { --youtube-native-player-height: 133px; } }

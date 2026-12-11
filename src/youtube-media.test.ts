@@ -3,6 +3,7 @@ import { YouTubeMedia } from "./youtube-media";
 function setup() {
   let time = 0;
   const api = {
+    loadVideoById: vi.fn(), cueVideoById: vi.fn(), getVideoData: () => ({video_id: "M7lc1UVf-VE"}),
     playVideo: vi.fn(), pauseVideo: vi.fn(), seekTo: vi.fn((value: number) => { time = value; }),
     getCurrentTime: () => time, getDuration: () => 300, getPlayerState: () => 1,
     setVolume: vi.fn(), mute: vi.fn(), unMute: vi.fn(), setPlaybackRate: vi.fn(),
@@ -66,5 +67,41 @@ describe("YouTube segment transport", () => {
     expect(invalid.errorMessage).toContain("영상");
     const oversized = new YouTubeMedia("oversized", 290, 400); oversized.attach(api);
     expect(oversized.duration).toBe(10);
+  });
+
+  it("loads a full video without retaining the previous segment's end, ignoring stale end messages", () => {
+    const {api, at} = setup();
+    const full = new YouTubeMedia("full");
+    const ended = vi.fn();
+    full.addEventListener("ended", ended);
+    full.attach(api, "M7lc1UVf-VE");
+    expect(api.loadVideoById).toHaveBeenCalledWith({videoId: "M7lc1UVf-VE", startSeconds: 0});
+    at(300); full.poll(); full.changeState(0);
+    expect(full.duration).toBe(0);
+    expect(ended).not.toHaveBeenCalled();
+    full.changeState(1); full.changeState(0);
+    expect(ended).not.toHaveBeenCalled();
+    at(0); full.changeState(1);
+    expect(full.readyState).toBe(4);
+    expect(full.currentTime).toBe(0);
+    at(300); full.changeState(0);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it("applies seeks and playback preferences to the new video after loading completes", () => {
+    const {api, at} = setup();
+    api.seekTo.mockClear();
+    api.getAvailablePlaybackRates = () => [1, 1.5, 2];
+    const next = new YouTubeMedia("next", 10, 20);
+    next.volume = .4; next.muted = true; next.playbackRate = 1.5;
+    next.attach(api, "M7lc1UVf-VE");
+    next.currentTime = 5;
+    expect(api.seekTo).not.toHaveBeenCalled();
+    at(10); next.changeState(1);
+    expect(api.seekTo).toHaveBeenLastCalledWith(15, true);
+    expect(next.currentTime).toBe(5);
+    expect(api.setVolume).toHaveBeenLastCalledWith(40);
+    expect(api.mute).toHaveBeenCalled();
+    expect(api.setPlaybackRate).toHaveBeenLastCalledWith(1.5);
   });
 });

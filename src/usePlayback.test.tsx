@@ -310,6 +310,7 @@ function addVideo() {
 function videoAPI() {
   let time = 0;
   return {
+    loadVideoById: vi.fn(), cueVideoById: vi.fn(), getVideoData: () => ({video_id: "M7lc1UVf-VE"}),
     playVideo: vi.fn(), pauseVideo: vi.fn(),
     seekTo: vi.fn((value: number) => { time = value; }),
     getCurrentTime: () => time,
