@@ -441,3 +441,21 @@ it("validates imported JSON links before committing any of them", async () => {
   expect(tracks).toEqual([]);
   expect(library.urlError).toContain("Unsupported codec");
 });
+
+it("stops on a file-reference save failure after 50 songs and reports its real cause", async () => {
+  folderPicker(Array.from({length: 80}, (_, index) => ({name: `song-${index}.mp3`})));
+  vi.mocked(readTrack).mockImplementation(async (_blob, name) => ({...song, id: name, title: name}));
+  vi.mocked(storage.completeAnalysis).mockImplementation(async (id, result) => ({...tracks.find(track => track.id === id)!, ...result}));
+  let saves = 0;
+  vi.mocked(storage.addLinkedTrack).mockImplementation(async track => {
+    if (++saves === 51) throw new DOMException("handle serialization failed", "DataCloneError");
+    return track;
+  });
+  await act(async () => library.importFolder());
+  expect(tracks).toHaveLength(50);
+  expect(storage.addLinkedTrack).toHaveBeenCalledTimes(51);
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("DataCloneError"));
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("이미 연결한 곡은 유지"));
+  expect(notify).not.toHaveBeenLastCalledWith(expect.stringContaining("공간이 부족"));
+  expect(library.busy).toBe("");
+});

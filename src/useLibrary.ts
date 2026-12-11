@@ -1,3 +1,4 @@
+import { storageErrorMessage } from "./storage-errors";
 import { MarkerError } from "./markers";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ListeningHistory, Track, TrackMarker } from "./types";
@@ -27,7 +28,7 @@ export function useLibrary(notify: (message: string) => void) {
     tracksRef.current = next;
     setTracks(next);
   }, []);
-  const persistTrack = useCallback(async (operation: Promise<Track | undefined>, allowAdd = false) => {
+  const persistTrack = useCallback(async (operation: Promise<Track | undefined>, allowAdd = false, onError?: (error: unknown) => void) => {
     try {
       const track = await operation;
       if (!track || (!allowAdd && !tracksRef.current.some((item) => item.id === track.id))) return false;
@@ -36,10 +37,9 @@ export function useLibrary(notify: (message: string) => void) {
         : [...tracksRef.current, track];
       replaceTracks(next);
       return true;
-    } catch {
-      notify(
-        "저장하지 못했습니다. 브라우저 저장 공간이 부족하거나 저장소 접근이 차단되었습니다.",
-      );
+    } catch (error) {
+      onError?.(error);
+      notify(storageErrorMessage(error));
       return false;
     }
   }, [replaceTracks, notify]);

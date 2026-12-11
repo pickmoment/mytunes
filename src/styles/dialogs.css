@@ -460,3 +460,8 @@
 .folder-link-option button { white-space: normal; }
 
 .local-file-access-path p { min-width: 0; overflow-wrap: anywhere; }
+
+.storage-details { display: grid; gap: 10px; margin-top: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; }
+.storage-details p { margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.storage-details small { color: var(--muted); font-size: 11px; line-height: 1.6; }
+.storage-details button { justify-self: start; }

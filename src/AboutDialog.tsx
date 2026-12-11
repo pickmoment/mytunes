@@ -1,17 +1,30 @@
 import { useEffect, useState } from "react";
 import { Activity, FolderOpen, Link2 } from "lucide-react";
 import { Dialog } from "./ui";
+import { storage } from "./storage";
+import { storageErrorMessage } from "./storage-errors";
+
+function bytesLabel(bytes: number) {
+  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+}
 
 export default function AboutDialog({ open, closeModal }: { open: boolean; closeModal: () => void }) {
   const [storageUsage, setStorageUsage] = useState("");
+  const [details, setDetails] = useState<Awaited<ReturnType<typeof storage.usage>>>();
+  const [refresh, setRefresh] = useState(0);
+  const [compacting, setCompacting] = useState(false);
+  const [storageMessage, setStorageMessage] = useState("");
   useEffect(() => {
     if (!open) return;
     let active = true;
     navigator.storage?.estimate().then((estimate) => {
-      if (active) setStorageUsage(`${((estimate.usage || 0) / 1024 / 1024).toFixed(1)} MB 사용 중`);
+      if (active) setStorageUsage(estimate.quota
+        ? `${bytesLabel(estimate.usage || 0)} 사용 · 예상 한도 ${bytesLabel(estimate.quota)} · 남은 공간 약 ${bytesLabel(Math.max(0, estimate.quota - (estimate.usage || 0)))}`
+        : `${bytesLabel(estimate.usage || 0)} 사용 중`);
     }).catch(() => { });
+    storage.usage().then(value => { if (active) setDetails(value); }).catch(error => { if (active) setStorageMessage(storageErrorMessage(error)); });
     return () => { active = false; };
-  }, [open]);
+  }, [open, refresh]);
   if (!open) return null;
   return (
     <Dialog
@@ -72,9 +85,29 @@ export default function AboutDialog({ open, closeModal }: { open: boolean; close
           글꼴 출처 및 라이선스 보기
         </a>
       </details>
+      <div className="storage-details">
+        <strong>브라우저 저장 공간</strong>
+        {storageUsage && <p>{storageUsage}</p>}
+        {details && <>
+          <p>저장된 음원 원본 {details.savedAudioCount}곡 · {bytesLabel(details.audioBytes)}</p>
+          <p>폴더로 연결한 곡 {details.linkedAudioCount}곡 · 음원 원본 복사 없음</p>
+        </>}
+        <small>사용량·한도는 같은 사이트 주소의 다른 앱 데이터도 포함한 브라우저 추정치예요. 폴더 연결도 커버·가사 등 곡 정보는 저장합니다.</small>
+        <button className="secondary" disabled={compacting} onClick={async () => {
+          setCompacting(true);
+          setStorageMessage("");
+          try {
+            const count = await storage.compactTrackMedia();
+            setStorageMessage(count ? `${count}곡의 중복 커버·가사를 정리했어요. 원본 음원과 곡 정보는 유지됩니다.` : "정리할 중복 커버·가사가 없어요.");
+            setRefresh(value => value + 1);
+          } catch (error) { setStorageMessage(storageErrorMessage(error)); }
+          finally { setCompacting(false); }
+        }}>{compacting ? "중복 데이터 정리 중" : "중복 데이터 정리"}</button>
+        {storageMessage && <p role="status">{storageMessage}</p>}
+      </div>
       <div className="storage-usage">
         <span className="status-dot" />
-        로컬 라이브러리{storageUsage && <span>{storageUsage}</span>}
+        로컬 라이브러리{details && <span>{details.trackCount}곡</span>}
       </div>
     </Dialog>
   );

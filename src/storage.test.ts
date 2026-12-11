@@ -453,3 +453,101 @@ it("upgrades a version 2 library without moving or losing existing audio and his
   expect((await storage.playlists())[0].trackIds).toEqual(["song"]);
   expect(await storage.linkedFiles()).toEqual([]);
 });
+
+it("keeps original media intact across packed metadata edits, tags and analysis", async () => {
+  const original = {...song(), artwork: "original cover", lyrics: {text: "original lyrics", lines: []}};
+  original.initialInfo = {...original.initialInfo, artwork: original.artwork, lyrics: original.lyrics} as Track["initialInfo"] & NonNullable<Track["initialInfo"]>;
+  await storage.addTrack(original);
+  const [packed] = await rawRecords("tracks");
+  expect(packed.initialMediaRefs).toEqual({artwork: true, lyrics: true});
+  expect((packed.initialInfo as Track["initialInfo"])?.artwork).toBeUndefined();
+  await storage.updateTags([original.id], ["tag"], "add");
+  await storage.completeAnalysis(original.id, {duration: 90, analysis: "done", bpm: 110, bpmSource: "analysis"});
+  await storage.patchTrack(original.id, {artwork: "edited cover", lyrics: undefined});
+  const [edited] = await storage.tracks();
+  expect(edited.initialInfo).toMatchObject({artwork: "original cover", lyrics: original.lyrics});
+  expect(edited.artwork).toBe("edited cover");
+  expect(edited.lyrics).toBeUndefined();
+  expect(edited.tags).toEqual(["tag"]);
+  await storage.patchTrack(original.id, {artwork: edited.initialInfo!.artwork, lyrics: edited.initialInfo!.lyrics});
+  expect((await rawRecords("tracks"))[0].initialMediaRefs).toEqual({artwork: true, lyrics: true});
+});
+async function putRawTrack(track: Track) {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("tracks", "readwrite");
+    const {blob: _blob, ...metadata} = track;
+    tx.objectStore("tracks").put(metadata);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+  db.close();
+}
+it("compacts existing duplicate media without deleting original audio or changing reset behavior", async () => {
+  await storage.addTrack(song());
+  const raw = {...song(), artwork: "legacy cover", initialInfo: {...song().initialInfo!, artwork: "legacy cover"}};
+  await putRawTrack(raw);
+  expect(await storage.compactTrackMedia()).toBe(1);
+  expect(await storage.compactTrackMedia()).toBe(0);
+  expect((await storage.tracks())[0].initialInfo?.artwork).toBe("legacy cover");
+  expect(await (await storage.blob("song"))?.text()).toBe("original audio");
+  expect(await storage.usage()).toMatchObject({savedAudioCount: 1, audioBytes: 14, linkedAudioCount: 0});
+});
+it("retries a quota failure only after duplicate media was successfully compacted", async () => {
+  await storage.addTrack(song("legacy"));
+  await putRawTrack({...song("legacy"), artwork: "legacy cover", initialInfo: {...song().initialInfo!, artwork: "legacy cover"}});
+  const add = IDBObjectStore.prototype.add;
+  let failed = false;
+  const spy = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function(this: IDBObjectStore, ...args: Parameters<IDBObjectStore["add"]>) {
+    if (this.name === "tracks" && !failed) { failed = true; throw new DOMException("full", "QuotaExceededError"); }
+    return add.apply(this, args);
+  });
+  try {
+    expect((await storage.addTrack(song("new"))).id).toBe("new");
+    expect((await storage.tracks()).map(track => track.id).sort()).toEqual(["legacy", "new"]);
+    expect((await rawRecords("tracks")).find(track => track.id === "legacy")?.initialMediaRefs).toEqual({artwork: true});
+  } finally { spy.mockRestore(); }
+});
+it("preserves request error names before the transaction finishes aborting", async () => {
+  await storage.addTrack(song());
+  await expect(storage.addTrack(song())).rejects.toMatchObject({name: "ConstraintError"});
+});
+
+it("opens an existing version 3 folder library without recreating its handle store", async () => {
+  const request = indexedDB.open("mytunes-library", 3);
+  await new Promise<void>((resolve, reject) => {
+    request.onupgradeneeded = () => {
+      for (const name of ["tracks", "audioBlobs", "audioFiles", "listeningHistory", "playlists"])
+        request.result.createObjectStore(name, {keyPath: "id"});
+    };
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+  const db = request.result;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["tracks", "audioFiles", "listeningHistory"], "readwrite");
+    const {blob: _blob, ...track} = song();
+    tx.objectStore("tracks").put({...track, localFile: {folderId: "folder", folderName: "Music", path: "song.mp3"}});
+    tx.objectStore("audioFiles").put(linkedFile());
+    tx.objectStore("listeningHistory").put({id: "song", playCount: 8});
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+  db.close();
+  expect((await storage.tracks())[0]).toMatchObject({playCount: 8, localFile: {folderId: "folder"}});
+  expect(await storage.linkedFiles()).toEqual([linkedFile()]);
+  expect(await storage.usage()).toEqual({audioBytes: 0, savedAudioCount: 0, linkedAudioCount: 1, trackCount: 1});
+});
+it("reports the original quota failure without repeated insertion attempts if nothing can be compacted", async () => {
+  const original = IDBObjectStore.prototype.add;
+  let attempts = 0;
+  const spy = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function(this: IDBObjectStore, ...args: Parameters<IDBObjectStore["add"]>) {
+    if (this.name === "tracks") {attempts++;throw new DOMException("disk full", "QuotaExceededError");}
+    return original.apply(this, args);
+  });
+  try {
+    await expect(storage.addTrack(song())).rejects.toMatchObject({name: "QuotaExceededError"});
+    expect(attempts).toBe(1);
+    expect(await storage.tracks()).toEqual([]);
+  } finally {spy.mockRestore();}
+});

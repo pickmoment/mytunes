@@ -1,3 +1,5 @@
+import { packStoredTrack, unpackStoredTrack, type StoredTrack } from "./stored-track";
+import { isStorageQuotaError } from "./storage-errors";
 import { readLinkedAudio, type LinkedAudioFile } from "./local-files";
 import { addTrackMarker, normalizeMarkerTitle, validateMarkers } from "./markers";
 import type { TrackMarker } from "./types";
@@ -25,7 +27,7 @@ function splitTrack(track: Track) {
     ...metadata
   } = track;
   return {
-    metadata,
+    metadata: packStoredTrack(metadata),
     history: {
       id: track.id,
       playCount,
@@ -39,7 +41,7 @@ function splitTrack(track: Track) {
 let connection: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
   return (connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("mytunes-library", 3);
+    const request = indexedDB.open("mytunes-library", 4);
     let failed = false;
     request.onupgradeneeded = (event) => {
       const db = request.result;
@@ -47,7 +49,8 @@ function database(): Promise<IDBDatabase> {
         db.createObjectStore("tracks", { keyPath: "id" });
       if (!db.objectStoreNames.contains("playlists"))
         db.createObjectStore("playlists", { keyPath: "id" });
-      db.createObjectStore("audioFiles", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("audioFiles"))
+        db.createObjectStore("audioFiles", { keyPath: "id" });
       if (event.oldVersion >= 2) return;
       db.createObjectStore("audioBlobs", { keyPath: "id" });
       db.createObjectStore("listeningHistory", { keyPath: "id" });
@@ -87,8 +90,65 @@ function database(): Promise<IDBDatabase> {
     throw error;
   }));
 }
-function transactionError(tx: IDBTransaction) {
-  return tx.error ?? new Error("저장 작업을 완료하지 못했습니다.");
+function transactionError(tx: IDBTransaction, event?: Event) {
+  // Request error events bubble before the transaction's default abort sets
+  // tx.error. Preserve that original error (quota, clone, constraint, ...).
+  const target = event?.target;
+  return tx.error ?? (target && "error" in target ? target.error : undefined) ?? new Error("저장 작업을 완료하지 못했습니다.");
+}
+async function compactTrackMedia(): Promise<number> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("tracks", "readwrite");
+    let changed = 0;
+    const request = tx.objectStore("tracks").openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const previous = cursor.value as StoredTrack;
+      const packed = packStoredTrack(unpackStoredTrack(previous));
+      if (JSON.stringify(previous.initialMediaRefs) !== JSON.stringify(packed.initialMediaRefs)) {
+        cursor.update(packed);
+        changed++;
+      }
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve(changed);
+    tx.onerror = (event) => reject(transactionError(tx, event));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+}
+async function retryAfterCompaction<T>(operation: () => Promise<T>): Promise<T> {
+  try { return await operation(); }
+  catch (error) {
+    if (!isStorageQuotaError(error)) throw error;
+    // A smaller replacement can still fail on a completely full disk. Never
+    // prevent reading the library or remove source audio to make room.
+    let changed = 0;
+    try { changed = await compactTrackMedia(); } catch { /* Report original failure. */ }
+    if (!changed) throw error;
+    return operation();
+  }
+}
+async function usage() {
+  const db = await database();
+  return new Promise<{ audioBytes: number; savedAudioCount: number; linkedAudioCount: number; trackCount: number }>((resolve, reject) => {
+    const tx = db.transaction(["tracks", "audioBlobs", "audioFiles"]);
+    let audioBytes = 0, savedAudioCount = 0;
+    const tracks = tx.objectStore("tracks").count();
+    const linked = tx.objectStore("audioFiles").count();
+    const request = tx.objectStore("audioBlobs").openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      audioBytes += cursor.value.blob?.size ?? 0;
+      savedAudioCount++;
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve({ audioBytes, savedAudioCount, linkedAudioCount: linked.result, trackCount: tracks.result });
+    tx.onerror = (event) => reject(transactionError(tx, event));
+    tx.onabort = () => reject(transactionError(tx));
+  });
 }
 async function addTracks(tracks: Track[], linkedFiles: LinkedAudioFile[] = []): Promise<Track[]> {
   const db = await database();
@@ -96,7 +156,7 @@ async function addTracks(tracks: Track[], linkedFiles: LinkedAudioFile[] = []): 
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(["tracks", "audioBlobs", "audioFiles", "listeningHistory"], "readwrite");
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
     try {
       for (const file of linkedFiles) tx.objectStore("audioFiles").add(file);
@@ -107,7 +167,7 @@ async function addTracks(tracks: Track[], linkedFiles: LinkedAudioFile[] = []): 
       }
     } catch (error) { tx.abort(); reject(error); }
   });
-  return records.map(({ metadata, history }) => ({ ...metadata, ...history }));
+  return records.map(({ metadata, history }) => ({ ...unpackStoredTrack(metadata), ...history }));
 }
 async function addTrack(track: Track): Promise<Track> {
   return (await addTracks([track]))[0];
@@ -127,7 +187,7 @@ async function reconnectFile(file: LinkedAudioFile): Promise<void> {
         tx.objectStore("audioFiles").put(file);
     };
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -138,7 +198,7 @@ async function deleteTracks(ids: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["tracks", "audioBlobs", "audioFiles", "listeningHistory", "playlists"], "readwrite");
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
     try {
       for (const id of removed) {
@@ -172,13 +232,13 @@ async function loadTracks(): Promise<Track[]> {
         history.result.map((entry: ListeningHistory) => [entry.id, entry]),
       );
       resolve(
-        metadata.result.map((track: Track) => ({
-          ...track,
+        metadata.result.map((track: StoredTrack) => ({
+          ...unpackStoredTrack(track),
           ...byId.get(track.id),
         })),
       );
     };
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -188,7 +248,7 @@ async function loadBlob(id: string): Promise<Blob | undefined> {
     const tx = db.transaction("audioFiles");
     const request = tx.objectStore("audioFiles").get(id);
     tx.oncomplete = () => resolve(request.result);
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
   if (linked) return readLinkedAudio(linked);
@@ -196,7 +256,7 @@ async function loadBlob(id: string): Promise<Blob | undefined> {
     const tx = db.transaction("audioBlobs");
     const request = tx.objectStore("audioBlobs").get(id);
     tx.oncomplete = () => resolve(request.result?.blob);
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -206,7 +266,7 @@ async function write(store: string, operation: (s: IDBObjectStore) => void) {
     const tx = db.transaction(store, "readwrite");
     operation(tx.objectStore(store));
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () =>
       reject(tx.error ?? new Error("저장 작업이 취소되었습니다."));
   });
@@ -248,7 +308,7 @@ async function changePlaylist(
         store.put(playlist);
       };
       tx.oncomplete = () => resolve(result);
-      tx.onerror = () => reject(transactionError(tx));
+      tx.onerror = (event) => reject(transactionError(tx, event));
       tx.onabort = () =>
         reject(
           missing
@@ -272,7 +332,7 @@ async function updateTrack(
     // Both requests were queued in this transaction; history runs after metadata.
     history.onsuccess = () => {
       if (!request.result) return;
-      const previous = { ...request.result, ...history.result } as Track;
+      const previous = { ...unpackStoredTrack(request.result), ...history.result } as Track;
       try {
         result = change(previous);
         store.put(splitTrack(result).metadata);
@@ -282,7 +342,7 @@ async function updateTrack(
       }
     };
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -306,7 +366,7 @@ async function updateTags(ids: string[], tags: string[], action: "add" | "remove
       };
     }
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -325,7 +385,7 @@ async function setTracksHidden(ids: string[], hidden: boolean): Promise<Pick<Tra
       };
     }
     tx.oncomplete = () => resolve(saved);
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -350,7 +410,7 @@ async function savePlaylistOrder(ids: string[]): Promise<Playlist[]> {
       result.forEach((playlist) => store.put(playlist));
     };
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -377,7 +437,7 @@ async function changeListeningHistory(
         if (track !== byId.get(track.id)) store.put(track);
     };
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(transactionError(tx));
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
 }
@@ -385,11 +445,13 @@ export const storage = {
   tracks: loadTracks,
   blob: loadBlob,
   playlists: loadPlaylists,
-  addTrack,
-  addLinkedTrack,
+  usage,
+  compactTrackMedia,
+  addTrack: (track: Track) => retryAfterCompaction(() => addTrack(track)),
+  addLinkedTrack: (track: Track, file: LinkedAudioFile) => retryAfterCompaction(() => addLinkedTrack(track, file)),
   linkedFiles: () => read<LinkedAudioFile>("audioFiles"),
   reconnectFile,
-  addTracks,
+  addTracks: (tracks: Track[]) => retryAfterCompaction(() => addTracks(tracks)),
   patchTrack: (id: string, patch: TrackPatch) =>
     updateTrack(id, (previous) => ({ ...previous, ...patch })),
   saveMarkers: (id: string, markers: TrackMarker[]) =>

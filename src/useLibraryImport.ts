@@ -15,6 +15,7 @@ import { applyUserEdits } from "./user-track-edits";
 import { validateMarkers } from "./markers";
 import { folderAudioFiles, pickMusicFolder } from "./local-files";
 import { withTimeout } from "./task-timeout";
+import { storageErrorMessage } from "./storage-errors";
 import { AppError } from "./app-errors";
 import { assertPlayableAudio, isAudioValidationError } from "./audio-support";
 
@@ -40,9 +41,9 @@ export function useLibraryImport({
   const [urlInput, setUrlInput] = useState("");
   const [urlTitle, setUrlTitle] = useState("");
   const [urlError, setUrlError] = useState("");
-  const finishAnalysis = useCallback(async (track: Track, blob: Blob) => {
+  const finishAnalysis = useCallback(async (track: Track, blob: Blob, onError?: (error: unknown) => void) => {
     const analyzed = await analyzeLinkTrack(track, blob);
-    await persistTrack(storage.completeAnalysis(track.id, analyzed));
+    await persistTrack(storage.completeAnalysis(track.id, analyzed), false, onError);
     return analyzed;
   }, [persistTrack]);
 
@@ -108,6 +109,7 @@ export function useLibraryImport({
     setBusy("음악 폴더를 선택해 주세요");
     let added = 0, duplicates = 0, reconnected = 0, failed = 0, scanned = 0, analysisSkipped = 0;
     const excluded: string[] = [];
+    let saveFailure = "";
     try {
       const directory = await pickMusicFolder();
       closeModal();
@@ -128,7 +130,8 @@ export function useLibraryImport({
         try {
           const existing = tracksRef.current.find(t => t.localFile?.folderId === folderId && t.localFile.path === path);
           if (existing) {
-            await storage.reconnectFile({ id: existing.id, folderId, directoryHandle: directory, fileHandle: handle });
+            try { await storage.reconnectFile({ id: existing.id, folderId, directoryHandle: directory, fileHandle: handle }); }
+            catch (error) { failed++; saveFailure = storageErrorMessage(error); break; }
             reconnected++;
             continue;
           }
@@ -143,19 +146,21 @@ export function useLibraryImport({
           const track: Track = { ...metadata, blob: undefined, localFile: { folderId, folderName: directory.name, path } };
           const saved = await persistTrack(storage.addLinkedTrack(track, {
             id: track.id, folderId, directoryHandle: directory, fileHandle: handle,
-          }), true);
+          }), true, error => { saveFailure = storageErrorMessage(error); });
           if (saved) {
             added++;
             setBusy(`${scanned} · ${path} · BPM 분석 중`);
-            if ((await finishAnalysis(track, file)).analysis === "unavailable") analysisSkipped++;
-          } else failed++;
+            const analyzed = await finishAnalysis(track, file, error => { saveFailure = storageErrorMessage(error); });
+            if (analyzed.analysis === "unavailable" || saveFailure) analysisSkipped++;
+            if (saveFailure) break;
+          } else { failed++; if (saveFailure) break; }
         } catch (error) {
           if (isAudioValidationError(error)) excluded.push(path);
           else failed++;
         }
       }
       notify(!scanned ? "이 폴더에서 지원하는 음악 파일을 찾지 못했어요." :
-        `${added}곡을 원본 파일에 연결했어요.${reconnected ? ` 기존 ${reconnected}곡을 다시 연결했어요.` : ""}${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${excluded.length ? ` 재생 불가 또는 확인 실패 ${excluded.length}곡 제외: ${excluded.slice(0, 3).join(", ")}${excluded.length > 3 ? " 외" : ""}.` : ""}${analysisSkipped ? ` ${analysisSkipped}곡은 자동 분석을 마치지 못했어요. 음악 디테일에서 확인해 주세요.` : ""}${failed ? ` ${failed}곡은 연결하지 못했어요. 파일 접근 권한과 저장 공간을 확인해 주세요.` : ""}`);
+        `${added}곡을 원본 파일에 연결했어요.${reconnected ? ` 기존 ${reconnected}곡을 다시 연결했어요.` : ""}${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${excluded.length ? ` 재생 불가 또는 확인 실패 ${excluded.length}곡 제외: ${excluded.slice(0, 3).join(", ")}${excluded.length > 3 ? " 외" : ""}.` : ""}${analysisSkipped ? ` ${analysisSkipped}곡은 자동 분석을 마치지 못했어요. 음악 디테일에서 확인해 주세요.` : ""}${failed ? ` ${failed}곡은 연결하지 못했어요.` : ""}${saveFailure ? ` 추가를 중단했어요. ${saveFailure} 이미 연결한 곡은 유지됩니다.` : ""}`);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError"))
         notify(error instanceof Error ? error.message : "폴더에 접근하지 못했어요. 다시 선택해 주세요.");
