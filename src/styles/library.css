@@ -46,21 +46,42 @@
   background: #323c29;
   color: #c0d3ac;
 }
+.library-section {
+  container-type: inline-size;
+  container-name: library;
+}
 .library-toolbar {
-  display: flex;
-  gap: 10px;
+  --toolbar-height: 40px;
+  --toolbar-font-size: 11px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 16px;
+}
+.library-toolbar > .secondary {
+  height: var(--toolbar-height);
+  min-height: var(--toolbar-height);
+  padding: 0 12px;
+  gap: 7px;
+  font-size: var(--toolbar-font-size);
+  line-height: 1;
+  white-space: nowrap;
+}
+.library-toolbar > .secondary > svg {
+  width: 16px;
+  height: 16px;
 }
 .search-box {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1;
+  min-width: 0;
   background: #191d17;
   border: 1px solid #2d3428;
   border-radius: 7px;
   padding: 0 13px;
-  height: 41px;
+  height: var(--toolbar-height);
   max-width: 100%;
   color: #78866c;
 }
@@ -71,8 +92,9 @@
   color: #dbe6d1;
   width: 100%;
   height: 100%;
-  font-size: 11px;
+  font-size: var(--toolbar-font-size);
   flex: 1;
+  padding: 0;
 }
 .search-box input::placeholder {
   color: #6d7963;
@@ -87,9 +109,6 @@
   padding: 3px 5px;
 }
 .filter-button {
-  font-size: 11px;
-  padding: 8px 13px;
-  height: 41px;
   color: #a8b59a;
   background: #1a1e17;
   border-color: #323a2b;
@@ -398,14 +417,9 @@ select option {
   white-space: nowrap;
 }
 @media (min-width: 1550px) {
-  .search-box {
-    height: 44px;
-  }
-  .filter-button {
-    height: 44px;
-  }
-  .search-box input {
-    font-size: 12px;
+  .library-toolbar {
+    --toolbar-height: 44px;
+    --toolbar-font-size: 12px;
   }
   .empty-state {
     min-height: 285px;
@@ -434,24 +448,6 @@ select option {
   }
 }
 @media (max-width: 800px) {
-  .search-box {
-    padding-inline: 10px;
-    gap: 7px;
-    height: 38px;
-  }
-  .search-box input {
-    font-size: 9px;
-  }
-  .search-box kbd {
-    display: none;
-  }
-  .filter-button {
-    font-size: 9px;
-    padding: 8px 10px;
-    gap: 5px;
-    height: 38px;
-    min-height: 38px;
-  }
   .sort-select {
     padding-inline: 8px;
     gap: 4px;
@@ -467,9 +463,6 @@ select option {
   .sort-select > svg:last-child {
     right: 6px;
     width: 11px;
-  }
-  .library-toolbar {
-    gap: 7px;
   }
   .save-playlist {
     font-size: 8px;
@@ -514,28 +507,6 @@ select option {
   }
   .section-heading {
     margin-bottom: 15px;
-  }
-  .library-toolbar {
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 13px;
-  }
-  .search-box {
-    flex-basis: 100%;
-    height: 40px;
-    padding-inline: 12px;
-  }
-  .search-box input {
-    font-size: 11px;
-  }
-  .search-box kbd {
-    display: inline-block;
-  }
-  .filter-button {
-    height: 35px;
-    min-height: 35px;
-    font-size: 10px;
-    padding: 8px 12px;
   }
   .sort-select {
     height: 35px;
@@ -656,3 +627,32 @@ select option {
 
 .result-toolbar { min-height: 34px; }
 .result-toolbar > .selection-toolbar-inline { height: 34px; }
+
+/* Wrap according to the collection width, including beside the sidebar. */
+@container library (max-width: 680px) {
+  .library-toolbar {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  .library-toolbar .search-box {
+    grid-column: 1 / -1;
+  }
+  .library-toolbar .sort-controls {
+    justify-self: end;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@container library (max-width: 380px) {
+  .library-toolbar > .export-button {
+    width: var(--toolbar-height);
+    padding: 0;
+  }
+  .export-button > span,
+  .search-box kbd {
+    display: none;
+  }
+  .search-box {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+}

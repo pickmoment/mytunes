@@ -7,6 +7,7 @@ import { useAudioPosition } from "./useAudioPosition";
 import { storage } from "./storage";
 import { LocalFileAccessError } from "./local-files";
 import { PLAYBACK_SESSION_KEY, readPlaybackSession } from "./playback-session";
+import { TRACK_PROGRESS_KEY, readTrackProgress } from "./track-progress";
 import type { PlaybackSession } from "./playback-session";
 import type { Track } from "./types";
 
@@ -612,7 +613,7 @@ it("announces the latest marker name or chronological number for direct jumps, a
 function blockedLocalFile(reason: "permission" | "unavailable" = "permission") {
   const file = {
     id: "one", folderId: "folder",
-    directoryHandle: {kind: "directory" as const, name: "음악", requestPermission: vi.fn().mockResolvedValue("granted"), isSameEntry: vi.fn(), async *values() {}},
+    directoryHandle: {kind: "directory" as const, name: "음악", requestPermission: vi.fn().mockResolvedValue("granted"), queryPermission: vi.fn(), getDirectoryHandle: vi.fn(), getFileHandle: vi.fn(), isSameEntry: vi.fn(), async *values() {}},
     fileHandle: {kind: "file" as const, name: "노래.mp3", getFile: vi.fn(), queryPermission: vi.fn()},
   };
   return new LocalFileAccessError(file, reason);
@@ -680,4 +681,142 @@ it("cancels pending permission playback when the user dismisses the access dialo
   await act(async () => {grant("granted");await pending;});
   expect(player.localFileAccess).toBeUndefined();
   expect(play).not.toHaveBeenCalled();
+});
+
+function configureLongTracks(duration = 600) {
+  tracksRef.current[0].duration = duration;
+  const audio = player.audioRef.current!;
+  Object.defineProperty(audio, "duration", {
+    configurable: true,
+    get: () => tracksRef.current.find(track => track.id === audio.dataset.trackId)?.duration ?? 0,
+  });
+  audio.load = vi.fn(() => { audio.currentTime = 0; });
+  return audio;
+}
+
+it("remembers each long track when switching away, including the ten-minute boundary", async () => {
+  const audio = configureLongTracks();
+  tracksRef.current[1] = {...song("two"), duration: 1200, source: "url", url: "https://example.com/long.mp3"};
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 123;
+  // Switching saves the exact position even without a timeupdate or pause event.
+  await act(async () => player.startTrack("two"));
+  expect(readTrackProgress().get("one")).toBe(123);
+  audio.currentTime = 456;
+  await act(async () => player.startTrack("one"));
+  expect(audio.currentTime).toBe(123);
+  expect(play).toHaveBeenCalledTimes(3);
+  await act(async () => player.startTrack("two"));
+  expect(audio.currentTime).toBe(456);
+});
+
+it("starts tracks under ten minutes at zero when selected again", async () => {
+  const audio = configureLongTracks(599.9);
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 123;
+  await act(async () => player.startTrack("two"));
+  await act(async () => player.startTrack("one"));
+  expect(audio.currentTime).toBe(0);
+  expect(readTrackProgress().has("one")).toBe(false);
+});
+
+it("keeps long-track progress across reloads after another song became the current session", async () => {
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 234;
+  await act(async () => player.startTrack("two"));
+  const saved = readPlaybackSession()!;
+  expect(saved.currentId).toBe("two");
+  await reloadWithBookmark(saved);
+  const restoredAudio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  expect(restoredAudio.currentTime).toBe(234);
+  expect(play).toHaveBeenCalledOnce();
+});
+
+it("waits for metadata before resuming and does not replace the saved position with zero while loading", async () => {
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 234;
+  await act(async () => player.startTrack("two"));
+  Object.defineProperty(audio, "readyState", {configurable: true, value: 0});
+  await act(async () => player.startTrack("one"));
+  expect(audio.currentTime).toBe(0);
+  await act(async () => player.audioEvents.onPlaying());
+  expect(readTrackProgress().get("one")).toBe(234);
+  Object.defineProperty(audio, "readyState", {configurable: true, value: 4});
+  await act(async () => player.audioEvents.onLoadedMetadata());
+  expect(audio.currentTime).toBe(234);
+});
+
+it.each([599, 600])("uses the actual duration of %s seconds when a saved track's length is initially unknown", async (duration) => {
+  tracksRef.current[0].duration = 0;
+  localStorage.setItem(TRACK_PROGRESS_KEY, JSON.stringify({one: 234}));
+  await reloadWithBookmark(bookmark({currentId: "two", position: 0}));
+  const audio = configureLongTracks(0);
+  Object.defineProperties(audio, {
+    duration: {configurable: true, value: duration},
+    readyState: {configurable: true, value: 0},
+  });
+  await act(async () => player.startTrack("one"));
+  Object.defineProperty(audio, "readyState", {configurable: true, value: 4});
+  await act(async () => player.audioEvents.onLoadedMetadata());
+  expect(audio.currentTime).toBe(duration >= 600 ? 234 : 0);
+});
+
+it("clears completed tracks and remembers an intentional seek back to the beginning", async () => {
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one", ["one", "two"]));
+  await act(async () => player.seekTo(234));
+  expect(readTrackProgress().get("one")).toBe(234);
+  await act(async () => player.seekTo(0));
+  expect(readTrackProgress().has("one")).toBe(false);
+  await act(async () => player.seekTo(456));
+  audio.currentTime = 600;
+  Object.defineProperty(audio, "ended", {configurable: true, value: true});
+  await act(async () => player.audioEvents.onEnded());
+  expect(readTrackProgress().has("one")).toBe(false);
+  Object.defineProperty(audio, "ended", {configurable: true, value: false});
+  await act(async () => player.startTrack("one"));
+  expect(audio.currentTime).toBe(0);
+});
+
+it("saves a paused long track on page exit and when the player unmounts", async () => {
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 123;
+  await act(async () => player.audioEvents.onPause());
+  expect(readTrackProgress().get("one")).toBe(123);
+  audio.currentTime = 234;
+  await act(async () => window.dispatchEvent(new Event("pagehide")));
+  expect(readTrackProgress().get("one")).toBe(234);
+  audio.currentTime = 345;
+  await act(async () => { root.unmount(); unmounted = true; });
+  expect(readTrackProgress().get("one")).toBe(345);
+});
+
+it("resumes long YouTube segments automatically at a position relative to their start", async () => {
+  tracksRef.current.push({...song("video"), source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", youtubeStart: 30, youtubeEnd: 1230, duration: 1200});
+  await act(async () => player.startTrack("video"));
+  const api = {...videoAPI(), getDuration: () => 1800};
+  await act(async () => { player.youtube!.media.attach(api); player.youtube!.media.changeState(1); });
+  await act(async () => player.seekTo(321));
+  await act(async () => player.startTrack("one"));
+  expect(readTrackProgress().get("video")).toBe(321);
+  await act(async () => player.startTrack("video"));
+  const resumedApi = {...videoAPI(), getDuration: () => 1800};
+  await act(async () => player.youtube!.media.attach(resumedApi, "M7lc1UVf-VE"));
+  expect(resumedApi.loadVideoById).toHaveBeenCalledWith({videoId: "M7lc1UVf-VE", startSeconds: 351, endSeconds: 1230});
+  expect(resumedApi.cueVideoById).not.toHaveBeenCalled();
+});
+
+it("treats a short YouTube excerpt of a long video as a short track", async () => {
+  tracksRef.current.push({...song("video"), source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", youtubeStart: 30, youtubeEnd: 90, duration: 60});
+  await act(async () => player.startTrack("video"));
+  await act(async () => player.youtube!.media.attach({...videoAPI(), getDuration: () => 1800}));
+  await act(async () => player.seekTo(20));
+  await act(async () => player.startTrack("one"));
+  await act(async () => player.startTrack("video"));
+  expect(player.youtube!.media.currentTime).toBe(0);
+  expect(readTrackProgress().has("video")).toBe(false);
 });

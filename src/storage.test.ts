@@ -426,6 +426,17 @@ it("does not resurrect a deleted file reference during reconnection", async () =
   await storage.reconnectFile(linkedFile());
   expect(await storage.linkedFiles()).toEqual([]);
 });
+it("resolves existing linked songs with their stored path relative to the imported folder", async () => {
+  const files = await import("./local-files");
+  const read = vi.spyOn(files, "readLinkedAudio").mockResolvedValue(new Blob(["linked audio"]) as File);
+  try {
+    const track = { ...song(), localFile: { folderId: "folder", folderName: "Music", path: "앨범/라이브/song.mp3" } };
+    // Existing audioFiles records have no path field; metadata supplies it.
+    await storage.addLinkedTrack(track, linkedFile());
+    expect(await (await storage.blob(track.id))?.text()).toBe("linked audio");
+    expect(read).toHaveBeenCalledWith(linkedFile(), "앨범/라이브/song.mp3");
+  } finally { read.mockRestore(); }
+});
 it("upgrades a version 2 library without moving or losing existing audio and history", async () => {
   const request = indexedDB.open("mytunes-library", 2);
   await new Promise<void>((resolve, reject) => {

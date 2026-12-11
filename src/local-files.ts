@@ -10,7 +10,10 @@ export interface MusicDirectoryHandle {
   name: string;
   values(): AsyncIterableIterator<MusicFileHandle | MusicDirectoryHandle>;
   isSameEntry(other: MusicDirectoryHandle): Promise<boolean>;
+  queryPermission(options: { mode: "read" }): Promise<PermissionState>;
   requestPermission(options: { mode: "read" }): Promise<PermissionState>;
+  getDirectoryHandle(name: string): Promise<MusicDirectoryHandle>;
+  getFileHandle(name: string): Promise<MusicFileHandle>;
 }
 export interface LinkedAudioFile {
   id: string;
@@ -53,11 +56,19 @@ function accessError(file: LinkedAudioFile, error: unknown): LocalFileAccessErro
 export function requestLinkedAudioAccess(file: LinkedAudioFile): Promise<PermissionState> {
   return file.directoryHandle.requestPermission({ mode: "read" });
 }
-export async function readLinkedAudio(file: LinkedAudioFile): Promise<File> {
+export async function readLinkedAudio(file: LinkedAudioFile, path = file.fileHandle.name): Promise<File> {
   try {
-    if (await file.fileHandle.queryPermission({ mode: "read" }) !== "granted")
+    if (await file.directoryHandle.queryPermission({ mode: "read" }) !== "granted")
       throw new LocalFileAccessError(file, "permission");
-    return await file.fileHandle.getFile();
+    // Resolve through the imported root so all descendants use its permission,
+    // including file handles that were saved independently in IndexedDB.
+    const parts = path.split("/");
+    if (parts.some(part => !part || part === "." || part === ".."))
+      throw new LocalFileAccessError(file, "unavailable");
+    let directory = file.directoryHandle;
+    for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
+    const handle = await directory.getFileHandle(parts[parts.length - 1]);
+    return await handle.getFile();
   } catch (error) {
     throw accessError(file, error);
   }

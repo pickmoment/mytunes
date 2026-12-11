@@ -371,12 +371,13 @@
 .sort-controls {
   display: flex;
   align-items: stretch;
-  gap: 5px;
+  gap: 0;
   flex-shrink: 0;
+  height: var(--toolbar-height);
 }
 .sort-menu {
   position: relative;
-  flex-shrink: 0;
+  min-width: 0;
 }
 .sort-trigger,
 .sort-direction {
@@ -384,21 +385,39 @@
   align-items: center;
   justify-content: space-between;
   gap: 9px;
-  min-height: 41px;
+  height: var(--toolbar-height);
   min-width: 144px;
-  padding: 10px 13px;
+  padding: 0 12px;
   border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--toolbar-font-size);
   white-space: nowrap;
 }
+.sort-trigger {
+  width: 100%;
+  border-radius: 7px 0 0 7px;
+}
+.sort-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sort-trigger > svg:first-child {
+  width: 16px;
+  height: 16px;
+}
 .sort-direction {
-  min-height: 0;
-  min-width: 36px;
+  width: var(--toolbar-height);
+  min-width: var(--toolbar-height);
+  margin-left: -1px;
+  border-radius: 0 7px 7px 0;
   justify-content: center;
-  padding: 8px;
+  padding: 0;
+}
+.sort-controls button:focus-visible {
+  position: relative;
+  z-index: 1;
 }
 .sort-trigger:hover,
 .sort-trigger[aria-expanded="true"],
@@ -518,23 +537,14 @@
   bottom: -3px;
 }
 /* The reserved corner stays clear of track information; clicking cycles visuals. */
-@media (max-width: 800px) {
+@container library (max-width: 680px) {
   .sort-trigger {
-    min-height: 38px;
-    min-width: 129px;
-    padding: 9px 11px;
-    font-size: 10px;
+    min-width: 0;
+    gap: 7px;
+    padding-inline: 10px;
   }
 }
 @media (max-width: 640px) {
-  .sort-controls {
-    margin-left: auto;
-  }
-  .sort-trigger {
-    min-height: 35px;
-    padding: 8px 11px;
-    min-width: 134px;
-  }
   .cover-play-overlay {
     opacity: 1;
     background: #09100822;

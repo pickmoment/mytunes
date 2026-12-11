@@ -29,7 +29,7 @@ export default function LibraryToolbar({
           />
           <kbd>⌘ K</kbd>
         </div>
-        <button className="secondary" aria-label="링크 음악 내보내기" title="링크 음악 내보내기" onClick={onExportLinks}><Download size={16} />내보내기</button>
+        <button className="secondary export-button" aria-label="링크 음악 내보내기" title="링크 음악 내보내기" onClick={onExportLinks}><Download size={16} /><span>내보내기</span></button>
         <button
           className={`secondary filter-button ${showFilters || activeFilters ? "is-active" : ""}`}
           onClick={() => setShowFilters((v) => !v)}

@@ -4,6 +4,7 @@ import type { Track } from "./types";
 import { writePlaybackSession } from "./playback-session";
 import type { PlaybackSession } from "./playback-session";
 import type { PlaybackMedia } from "./youtube-media";
+import { readTrackProgress, RESUME_MIN_DURATION, writeTrackProgress } from "./track-progress";
 
 export type ResumeOptions = { position: number; counted: boolean };
 type SessionState = Pick<PlaybackSession, "currentId" | "queue" | "volume" | "muted" | "playbackRate" | "shuffle" | "repeat">;
@@ -25,7 +26,9 @@ export function usePlaybackSession({
   const restored = useRef(false);
   const lastSaved = useRef(0);
   const lastCheckpoint = useRef(savedSession);
-  const pendingSeek = useRef<{ id: string; position: number } | null>(null);
+  const progress = useRef<Map<string, number> | null>(null);
+  if (!progress.current) progress.current = readTrackProgress();
+  const pendingSeek = useRef<{ id: string; position: number; longTrackOnly?: boolean } | null>(null);
   const sessionState = useRef(state);
   sessionState.current = state;
   const latest = useRef({ getMedia, startTrack });
@@ -46,15 +49,34 @@ export function usePlaybackSession({
       counted: !!state.currentId && playbackCounted.current,
       ended: matching && media.ended,
     };
+    if (matching && !pendingSeek.current && media.readyState >= 1) {
+      const positions = progress.current!;
+      const track = tracksRef.current.find(track => track.id === state.currentId);
+      const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : track?.duration ?? 0;
+      if (duration > 0) {
+        if (duration >= RESUME_MIN_DURATION && !media.ended && snapshot.position > 0 && snapshot.position < duration)
+          positions.set(state.currentId!, snapshot.position);
+        else positions.delete(state.currentId!);
+        const known = new Set(tracksRef.current.map(track => track.id));
+        for (const id of positions.keys()) if (!known.has(id)) positions.delete(id);
+        writeTrackProgress(positions);
+      }
+    }
     lastSaved.current = now;
     lastCheckpoint.current = snapshot;
     writePlaybackSession(snapshot);
-  }, []);
+  }, [tracksRef]);
+  function getResumePosition(track: Track) {
+    if (track.duration > 0 && track.duration < RESUME_MIN_DURATION) return 0;
+    const position = progress.current!.get(track.id) ?? 0;
+    return track.duration > 0 && position >= track.duration ? 0 : position;
+  }
   const applyPendingSeek = () => {
     const pending = pendingSeek.current, audio = audioRef.current;
     if (!pending || !audio || audio.dataset.trackId !== pending.id || audio.readyState < 1 || !Number.isFinite(audio.duration)) return;
     try {
-      audio.currentTime = Math.min(pending.position, Math.max(0, audio.duration - 0.05));
+      audio.currentTime = pending.longTrackOnly && audio.duration < RESUME_MIN_DURATION
+        ? 0 : Math.min(pending.position, Math.max(0, audio.duration - 0.05));
       pendingSeek.current = null;
       saveCheckpoint(true);
     } catch { /* Some browsers need loadedmetadata before seeking. */ }
@@ -92,5 +114,5 @@ export function usePlaybackSession({
       document.removeEventListener("visibilitychange", save);
     };
   }, [saveCheckpoint]);
-  return { restored, pendingSeek, saveCheckpoint, applyPendingSeek };
+  return { restored, pendingSeek, saveCheckpoint, applyPendingSeek, getResumePosition };
 }

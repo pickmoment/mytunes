@@ -317,7 +317,7 @@ it("allows the full video alongside an imported segment and uses the same identi
 
 function folderPicker(entries: { name: string; file?: File; missing?: boolean; stalled?: boolean }[] = [{ name: "한글.mp3" }]) {
   const directory = {
-    kind: "directory" as const, name: "음악", requestPermission: vi.fn().mockResolvedValue("granted"), isSameEntry: vi.fn().mockResolvedValue(true),
+    kind: "directory" as const, name: "음악", requestPermission: vi.fn().mockResolvedValue("granted"), queryPermission: vi.fn(), getDirectoryHandle: vi.fn(), getFileHandle: vi.fn(), isSameEntry: vi.fn().mockResolvedValue(true),
     async *values() {
       for (const entry of entries) yield {
         kind: "file" as const, name: entry.name, queryPermission: vi.fn().mockResolvedValue("granted"),

@@ -244,14 +244,15 @@ async function loadTracks(): Promise<Track[]> {
 }
 async function loadBlob(id: string): Promise<Blob | undefined> {
   const db = await database();
-  const linked = await new Promise<LinkedAudioFile | undefined>((resolve, reject) => {
-    const tx = db.transaction("audioFiles");
+  const { linked, path } = await new Promise<{ linked?: LinkedAudioFile; path?: string }>((resolve, reject) => {
+    const tx = db.transaction(["audioFiles", "tracks"]);
     const request = tx.objectStore("audioFiles").get(id);
-    tx.oncomplete = () => resolve(request.result);
+    const track = tx.objectStore("tracks").get(id);
+    tx.oncomplete = () => resolve({ linked: request.result, path: track.result?.localFile?.path });
     tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(transactionError(tx));
   });
-  if (linked) return readLinkedAudio(linked);
+  if (linked) return readLinkedAudio(linked, path);
   return new Promise((resolve, reject) => {
     const tx = db.transaction("audioBlobs");
     const request = tx.objectStore("audioBlobs").get(id);

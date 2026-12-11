@@ -55,7 +55,7 @@ export function usePlayback({
   const playbackCounted = useRef(false);
   const previousUrl = useRef<string | undefined>(undefined);
   const getAudioElement = useCallback(() => audioRef.current, []);
-  const { restored, pendingSeek, saveCheckpoint, applyPendingSeek } = usePlaybackSession({
+  const { restored, pendingSeek, saveCheckpoint, applyPendingSeek, getResumePosition } = usePlaybackSession({
     ready, savedSession, tracksRef, audioRef, getMedia: getMediaElement, playbackCounted, setQueue, startTrack,
     state: { currentId, queue, volume, muted, playbackRate, shuffle, repeat },
   });
@@ -113,6 +113,8 @@ export function usePlayback({
       }
       return;
     }
+    saveCheckpoint(true);
+    const position = resume?.position ?? getResumePosition(track);
     active?.pause();
     pendingSeek.current = null;
     setPlaying(false);
@@ -131,7 +133,8 @@ export function usePlayback({
       media.volume = volume;
       media.muted = muted;
       media.playbackRate = playbackRate;
-      if (resume) { media.pause(); media.currentTime = resume.position; }
+      if (resume) media.pause();
+      if (position) media.currentTime = position;
       youtubeRef.current = media;
       setYoutube({ media, videoId });
       setCurrentId(id);
@@ -171,18 +174,18 @@ export function usePlayback({
 
     setDuration(track.duration);
     playbackCounted.current = resume?.counted ?? false;
-    if (resume) pendingSeek.current = { id, position: resume.position };
     audio.dataset.trackId = id;
     audio.src = source;
     audio.load();
+    if (resume || position > 0) pendingSeek.current = { id, position, longTrackOnly: !resume };
     audio.defaultPlaybackRate = playbackRate;
     audio.playbackRate = playbackRate;
     audio.preservesPitch = true;
     if (resume) {
-      try { audio.currentTime = resume.position; } catch { /* Retry when metadata arrives. */ }
-      applyPendingSeek();
-      return;
+      try { audio.currentTime = position; } catch { /* Retry when metadata arrives. */ }
     }
+    applyPendingSeek();
+    if (resume) return;
     try {
       await audio.play();
     } catch (error) {
@@ -333,6 +336,7 @@ export function usePlayback({
   function removeFromQueue(id: string) {
     setQueue((previous) => previous.filter((value) => value !== id));
     if (getMedia()?.dataset.trackId === id) {
+      saveCheckpoint(true);
       ++playRequest.current;
       pendingSeek.current = null;
       getMedia()?.pause();
