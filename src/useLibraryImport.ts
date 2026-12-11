@@ -13,6 +13,7 @@ import { dropboxFile, isDropboxHost, normalizeDropboxUrl } from "./dropbox";
 import { analyzeLinkTrack, readMusicLink } from "./read-music-link";
 import { applyUserEdits } from "./user-track-edits";
 import { validateMarkers } from "./markers";
+import { folderAudioFiles, pickMusicFolder } from "./local-files";
 
 interface LibraryImportOptions {
   library: Library;
@@ -87,6 +88,61 @@ export function useLibraryImport({
       busyRef.current = false;
       setBusy("");
       if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+  async function importFolder() {
+    if (busyRef.current || !ready) return;
+    busyRef.current = true;
+    setBusy("음악 폴더를 선택해 주세요");
+    let added = 0, duplicates = 0, reconnected = 0, failed = 0, scanned = 0;
+    try {
+      const directory = await pickMusicFolder();
+      closeModal();
+      setBusy("음악 폴더를 확인하고 있어요");
+      const linked = await storage.linkedFiles();
+      let folderId: string | undefined;
+      const checked = new Set<string>();
+      for (const entry of linked) {
+        if (checked.has(entry.folderId)) continue;
+        checked.add(entry.folderId);
+        try {
+          if (await directory.isSameEntry(entry.directoryHandle)) { folderId = entry.folderId; break; }
+        } catch { /* An inaccessible old folder must not prevent a new connection. */ }
+      }
+      folderId ??= crypto.randomUUID();
+      for await (const { handle, path } of folderAudioFiles(directory)) {
+        setBusy(`${++scanned} · ${path} 확인 중`);
+        try {
+          const existing = tracksRef.current.find(t => t.localFile?.folderId === folderId && t.localFile.path === path);
+          if (existing) {
+            await storage.reconnectFile({ id: existing.id, folderId, directoryHandle: directory, fileHandle: handle });
+            reconnected++;
+            continue;
+          }
+          const file = await handle.getFile();
+          const metadata = await readTrack(file, file.name, "local");
+          if (tracksRef.current.some(t => t.source === "local" && t.size === metadata.size && t.title === metadata.title && t.artist === metadata.artist)) {
+            duplicates++;
+            continue;
+          }
+          const track: Track = { ...metadata, blob: undefined, localFile: { folderId, folderName: directory.name, path } };
+          const saved = await persistTrack(storage.addLinkedTrack(track, {
+            id: track.id, folderId, directoryHandle: directory, fileHandle: handle,
+          }), true);
+          if (saved) {
+            added++;
+            await finishAnalysis(track, file);
+          } else failed++;
+        } catch { failed++; }
+      }
+      notify(!scanned ? "이 폴더에서 지원하는 음악 파일을 찾지 못했어요." :
+        `${added}곡을 원본 파일에 연결했어요.${reconnected ? ` 기존 ${reconnected}곡을 다시 연결했어요.` : ""}${duplicates ? ` 중복 ${duplicates}곡은 건너뛰었어요.` : ""}${failed ? ` ${failed}곡은 연결하지 못했어요. 파일 접근 권한과 저장 공간을 확인해 주세요.` : ""}`);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError"))
+        notify(error instanceof Error ? error.message : "폴더에 접근하지 못했어요. 다시 선택해 주세요.");
+    } finally {
+      busyRef.current = false;
+      setBusy("");
     }
   }
   async function importUrl(e: FormEvent) {
@@ -281,6 +337,7 @@ export function useLibraryImport({
     urlError,
     setUrlError,
     importFiles,
+    importFolder,
     importUrl,
     importLinkFile,
     importSharedLinks,

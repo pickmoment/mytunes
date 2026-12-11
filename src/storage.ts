@@ -1,3 +1,4 @@
+import { readLinkedAudio, type LinkedAudioFile } from "./local-files";
 import { addTrackMarker, normalizeMarkerTitle, validateMarkers } from "./markers";
 import type { TrackMarker } from "./types";
 import type { ListeningHistory, Playlist, Track } from "./types";
@@ -38,14 +39,16 @@ function splitTrack(track: Track) {
 let connection: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
   return (connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("mytunes-library", 2);
+    const request = indexedDB.open("mytunes-library", 3);
     let failed = false;
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
       if (!db.objectStoreNames.contains("tracks"))
         db.createObjectStore("tracks", { keyPath: "id" });
       if (!db.objectStoreNames.contains("playlists"))
         db.createObjectStore("playlists", { keyPath: "id" });
+      db.createObjectStore("audioFiles", { keyPath: "id" });
+      if (event.oldVersion >= 2) return;
       db.createObjectStore("audioBlobs", { keyPath: "id" });
       db.createObjectStore("listeningHistory", { keyPath: "id" });
       const tx = request.transaction!;
@@ -87,15 +90,16 @@ function database(): Promise<IDBDatabase> {
 function transactionError(tx: IDBTransaction) {
   return tx.error ?? new Error("저장 작업을 완료하지 못했습니다.");
 }
-async function addTracks(tracks: Track[]): Promise<Track[]> {
+async function addTracks(tracks: Track[], linkedFiles: LinkedAudioFile[] = []): Promise<Track[]> {
   const db = await database();
   const records = tracks.map(splitTrack);
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(["tracks", "audioBlobs", "listeningHistory"], "readwrite");
+    const tx = db.transaction(["tracks", "audioBlobs", "audioFiles", "listeningHistory"], "readwrite");
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(transactionError(tx));
     tx.onabort = () => reject(transactionError(tx));
     try {
+      for (const file of linkedFiles) tx.objectStore("audioFiles").add(file);
       for (const { metadata, history, blob } of records) {
         tx.objectStore("tracks").add(metadata);
         tx.objectStore("listeningHistory").add(history);
@@ -108,18 +112,37 @@ async function addTracks(tracks: Track[]): Promise<Track[]> {
 async function addTrack(track: Track): Promise<Track> {
   return (await addTracks([track]))[0];
 }
+async function addLinkedTrack(track: Track, file: LinkedAudioFile): Promise<Track> {
+  if (track.source !== "local" || !track.localFile || track.id !== file.id || track.localFile.folderId !== file.folderId)
+    throw new Error("폴더 연결 정보를 확인해 주세요.");
+  return (await addTracks([{ ...track, blob: undefined }], [file]))[0];
+}
+async function reconnectFile(file: LinkedAudioFile): Promise<void> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["tracks", "audioFiles"], "readwrite");
+    const request = tx.objectStore("tracks").get(file.id);
+    request.onsuccess = () => {
+      if (request.result?.localFile?.folderId === file.folderId)
+        tx.objectStore("audioFiles").put(file);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+}
 async function deleteTracks(ids: string[]): Promise<void> {
   const removed = new Set(ids);
   if (!removed.size) return;
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["tracks", "audioBlobs", "listeningHistory", "playlists"], "readwrite");
+    const tx = db.transaction(["tracks", "audioBlobs", "audioFiles", "listeningHistory", "playlists"], "readwrite");
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(transactionError(tx));
     tx.onabort = () => reject(transactionError(tx));
     try {
       for (const id of removed) {
-        for (const store of ["tracks", "audioBlobs", "listeningHistory"]) tx.objectStore(store).delete(id);
+        for (const store of ["tracks", "audioBlobs", "audioFiles", "listeningHistory"]) tx.objectStore(store).delete(id);
       }
       const playlists = tx.objectStore("playlists");
       const request = playlists.openCursor();
@@ -161,6 +184,14 @@ async function loadTracks(): Promise<Track[]> {
 }
 async function loadBlob(id: string): Promise<Blob | undefined> {
   const db = await database();
+  const linked = await new Promise<LinkedAudioFile | undefined>((resolve, reject) => {
+    const tx = db.transaction("audioFiles");
+    const request = tx.objectStore("audioFiles").get(id);
+    tx.oncomplete = () => resolve(request.result);
+    tx.onerror = () => reject(transactionError(tx));
+    tx.onabort = () => reject(transactionError(tx));
+  });
+  if (linked) return readLinkedAudio(linked);
   return new Promise((resolve, reject) => {
     const tx = db.transaction("audioBlobs");
     const request = tx.objectStore("audioBlobs").get(id);
@@ -355,6 +386,9 @@ export const storage = {
   blob: loadBlob,
   playlists: loadPlaylists,
   addTrack,
+  addLinkedTrack,
+  linkedFiles: () => read<LinkedAudioFile>("audioFiles"),
+  reconnectFile,
   addTracks,
   patchTrack: (id: string, patch: TrackPatch) =>
     updateTrack(id, (previous) => ({ ...previous, ...patch })),

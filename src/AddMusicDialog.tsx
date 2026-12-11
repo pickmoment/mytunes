@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, Info, Link2, LoaderCircle, Plus, Sparkles, Upload } from "lucide-react";
 import { Dialog } from "./ui";
+import { supportsFolderLinking } from "./local-files";
 import type { useLibraryImport } from "./useLibraryImport";
 
 interface AddMusicDialogProps {
@@ -64,6 +65,18 @@ export default function AddMusicDialog({
               MP3 · FLAC · WAV · M4A · OGG 등 · 여러 파일 선택 가능
             </small>
           </button>
+          <div className="folder-link-option">
+            <div>
+              <strong>원본 파일을 그대로 사용하고 싶다면</strong>
+              <p>하위 폴더의 음악도 함께 연결해요. 음원은 브라우저에 복사하지 않습니다.</p>
+            </div>
+            <button type="button" className="secondary full-width" disabled={!!busy || !importer.ready || !supportsFolderLinking()} onClick={() => void importer.importFolder()}>
+              <FolderOpen size={17} />폴더 연결 · 다시 연결
+            </button>
+            <small>{supportsFolderLinking()
+              ? "다음 방문에 접근 권한이 필요하면 같은 폴더를 다시 선택해 주세요. 파일을 이동·삭제하면 재생할 수 없어요."
+              : "폴더 연결은 데스크톱 Chrome·Edge에서 지원해요. 이 브라우저에서는 위의 파일 추가를 이용해 주세요."}</small>
+          </div>
           <div className="info-callout">
             <Sparkles size={17} />
             <p>
@@ -130,7 +143,7 @@ export default function AddMusicDialog({
       )}
       <div className="dialog-privacy">
         <span className="status-dot" />
-        파일과 목록은 이 브라우저에 저장돼요. YouTube 정보 조회·재생 시 YouTube에 연결합니다.
+        파일 추가는 음원을 브라우저에 저장하고, 폴더 연결은 원본에서 읽어요. 목록·곡 정보는 이 브라우저에 저장됩니다. YouTube 이용 시 YouTube에 연결합니다.
       </div>
     </Dialog>
   );

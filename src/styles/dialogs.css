@@ -439,3 +439,22 @@
 .track-details .dialog-actions { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .track-details .dialog-actions .primary { min-height: 34px; padding: 8px 12px; }
 @media (max-width: 640px) { .dialog.track-details { padding: 18px; } .track-details h2 { font-size: 17px; } }
+
+.folder-link-option {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  text-align: left;
+}
+.folder-link-option strong { font-size: 13px; }
+.folder-link-option p,
+.folder-link-option small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.folder-link-option p { margin: 6px 0 0; }
+.folder-link-option button { white-space: normal; }

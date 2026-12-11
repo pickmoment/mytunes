@@ -21,7 +21,7 @@ export default function AboutDialog({ open, closeModal }: { open: boolean; close
     >
       <p className="dialog-description">
         mytunes는 백엔드나 계정 없이 동작하는 음악 라이브러리입니다. 로컬
-        파일, 태그, 플레이리스트는 브라우저의 IndexedDB에 저장됩니다.
+        파일 추가로 가져온 음원과 곡 정보·플레이리스트는 브라우저의 IndexedDB에 저장됩니다. 폴더 연결을 선택하면 음원을 복사하지 않고 기기의 원본 파일을 읽습니다.
       </p>
       <div className="about-feature">
         <FolderOpen size={20} />

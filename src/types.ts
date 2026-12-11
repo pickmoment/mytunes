@@ -25,6 +25,7 @@ export interface Track {
   markers?: TrackMarker[];
   hidden?: boolean;
   blob?: Blob;
+  localFile?: { folderId: string; folderName: string; path: string };
   artwork?: string;
   format: string;
   size: number;

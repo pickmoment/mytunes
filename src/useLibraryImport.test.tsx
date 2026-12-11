@@ -15,7 +15,7 @@ import type { Playlist, Track } from "./types";
 
 vi.mock("./storage", () => ({
   storage: {
-    patchTrack: vi.fn(), tracks: vi.fn(), playlists: vi.fn(), addTrack: vi.fn(), addTracks: vi.fn(), completeAnalysis: vi.fn(),
+    patchTrack: vi.fn(), tracks: vi.fn(), playlists: vi.fn(), addTrack: vi.fn(), addTracks: vi.fn(), completeAnalysis: vi.fn(), linkedFiles: vi.fn(), addLinkedTrack: vi.fn(), reconnectFile: vi.fn(),
   }
 }));
 vi.mock("./audio", () => ({
@@ -309,4 +309,60 @@ it("allows the full video alongside an imported segment and uses the same identi
   expect(tracks).toHaveLength(2);
   expect(storage.addTrack).toHaveBeenCalledOnce();
   expect(storage.addTracks).toHaveBeenCalledOnce();
+});
+
+function folderPicker(entries: { name: string; file?: File; missing?: boolean }[] = [{ name: "한글.mp3" }]) {
+  const directory = {
+    kind: "directory" as const, name: "음악", isSameEntry: vi.fn().mockResolvedValue(true),
+    async *values() {
+      for (const entry of entries) yield {
+        kind: "file" as const, name: entry.name, queryPermission: vi.fn().mockResolvedValue("granted"),
+        getFile: vi.fn().mockImplementation(async () => {
+          if (entry.missing) throw new Error("missing");
+          return entry.file ?? new File(["audio"], entry.name, { type: "audio/mpeg" });
+        }),
+      };
+    },
+  };
+  vi.stubGlobal("showDirectoryPicker", vi.fn().mockResolvedValue(directory));
+  vi.mocked(storage.linkedFiles).mockResolvedValue([]);
+  vi.mocked(storage.addLinkedTrack).mockImplementation(async track => ({ ...track, blob: undefined }));
+  vi.mocked(storage.completeAnalysis).mockImplementation(async (_id, result) => ({ ...tracks[0], ...result }));
+  return directory;
+}
+it("links original files without retaining audio and keeps metadata extraction and analysis", async () => {
+  folderPicker();
+  vi.mocked(readTrack).mockResolvedValueOnce({ ...song, blob: new Blob(["audio"]), artwork: "cover", lyrics: { text: "가사", lines: [] } });
+  await act(async () => library.importFolder());
+  expect(storage.addLinkedTrack).toHaveBeenCalledWith(expect.objectContaining({ blob: undefined, localFile: { folderId: expect.any(String), folderName: "음악", path: "한글.mp3" }, artwork: "cover", lyrics: {text: "가사", lines: []} }), expect.objectContaining({id: song.id, fileHandle: expect.objectContaining({name: "한글.mp3"})}));
+  expect(storage.addTrack).not.toHaveBeenCalled();
+  expect(readTrack).toHaveBeenCalledWith(expect.any(File), "한글.mp3", "local");
+  expect(analyzeAudio).toHaveBeenCalledOnce();
+  expect(tracks[0].blob).toBeUndefined();
+  expect(tracks[0].localFile?.path).toBe("한글.mp3");
+});
+it("reconnects a selected folder without overwriting edits, favorites, playlists or adding duplicates", async () => {
+  const directory = folderPicker();
+  const existing: Track = { ...song, title: "Edited title", favorite: true, analysis: "done", localFile: { folderId: "folder", folderName: "음악", path: "한글.mp3" } };
+  vi.mocked(storage.tracks).mockResolvedValue([existing]);
+  vi.mocked(storage.playlists).mockResolvedValue([{ id: "mine", name: "Mine", trackIds: [song.id] }]);
+  vi.mocked(storage.linkedFiles).mockResolvedValue([{ id: song.id, folderId: "folder", directoryHandle: directory, fileHandle: {} as import("./local-files").MusicFileHandle }]);
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<Harness />); });
+  await act(async () => library.importFolder());
+  expect(storage.reconnectFile).toHaveBeenCalledWith(expect.objectContaining({ id: song.id, folderId: "folder", directoryHandle: directory }));
+  expect(tracks).toEqual([existing]);
+  expect(playlists[0].trackIds).toEqual([song.id]);
+  expect(storage.addLinkedTrack).not.toHaveBeenCalled();
+  expect(readTrack).not.toHaveBeenCalled();
+});
+it("continues past unreadable files and resets the busy state when the folder picker is canceled", async () => {
+  folderPicker([{ name: "missing.mp3", missing: true }, { name: "한글.mp3" }]);
+  await act(async () => library.importFolder());
+  expect(storage.addLinkedTrack).toHaveBeenCalledOnce();
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("1곡은 연결하지 못했어요"));
+  vi.mocked((window as unknown as Window & {showDirectoryPicker: () => Promise<unknown>}).showDirectoryPicker).mockRejectedValueOnce(new DOMException("cancel", "AbortError"));
+  const notifications = notify.mock.calls.length;
+  await act(async () => library.importFolder());
+  expect(library.busy).toBe("");
+  expect(notify).toHaveBeenCalledTimes(notifications);
 });

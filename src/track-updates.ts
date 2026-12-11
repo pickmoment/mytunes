@@ -6,6 +6,7 @@ export type TrackPatch = Partial<
     Track,
     | "id"
     | "blob"
+    | "localFile"
     | "source"
     | "url"
     | "addedAt"

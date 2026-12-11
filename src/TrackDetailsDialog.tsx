@@ -138,15 +138,16 @@ export default function TrackDetailsDialog({
                 ? "음악 링크"
                 : draft.source === "demo"
                   ? "데모 음악"
-                  : "로컬 파일"}{" "}
+                  : draft.localFile ? "연결된 파일" : "로컬 파일"}{" "}
               {draft.source !== "youtube" && ` · ${draft.format}`} · {formatTime(draft.duration)} ·{" "}
               {getPlayCount(track)}회 재생
             </span>
             {draft.size > 0 && (
-              <small>{(draft.size / 1024 / 1024).toFixed(1)} MB</small>
+              <small>{(draft.size / 1024 / 1024).toFixed(1)} MB{draft.localFile ? " · 원본에서 직접 재생" : ""}</small>
             )}
           </div>
         </div>
+        {draft.localFile && <p className="edit-hint">연결 위치: {draft.localFile.folderName}/{draft.localFile.path}</p>}
         <div className="lyrics-detail-status">
           <TrackAnnotations
             track={resetInfo ? draft : track}
@@ -165,7 +166,7 @@ export default function TrackDetailsDialog({
             />
           </label>
           <label className="form-label detail-half">
-            {draft.source === "youtube" ? "채널명" : "아티스트"}
+            아티스트
             <input
               name="artist"
               defaultValue={draft.artist}
@@ -236,7 +237,7 @@ export default function TrackDetailsDialog({
         <div className="track-quick-actions">
         {draft.source === "youtube" && (
           <>
-            <button type="button" className="secondary" aria-label="YouTube 정보 가져오기" title="제목·채널명·썸네일 가져오기" disabled={resetting} onClick={async () => {
+            <button type="button" className="secondary" aria-label="YouTube 정보 가져오기" title="제목·아티스트·썸네일 가져오기" disabled={resetting} onClick={async () => {
               const videoId = youtubeVideoId(draft.url || "");
               if (!videoId || resetting) return;
               const titleInput = form.current!.elements.namedItem("title") as HTMLInputElement;

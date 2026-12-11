@@ -143,9 +143,9 @@ export function usePlayback({
       blob =
         track.blob ??
         (track.source === "local" ? await storage.blob(id) : undefined);
-    } catch {
+    } catch (error) {
       if (requestId === playRequest.current)
-        notify("음악 파일을 읽지 못했습니다. 다시 시도해 주세요.");
+        notify(track.localFile && error instanceof Error ? error.message : "음악 파일을 읽지 못했습니다. 다시 시도해 주세요.", track.localFile ? 8000 : undefined);
       return;
     }
     if (

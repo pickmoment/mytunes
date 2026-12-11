@@ -390,3 +390,66 @@ it("deletes and renames markers atomically without losing concurrent additions o
   await storage.deleteTrack("song");
   expect(await storage.deleteMarker("song", "b")).toBeUndefined();
 });
+
+// Plain stand-ins here verify IndexedDB transactions. Real browser handles are
+// additionally checked in a browser because fake-indexeddb cannot clone them.
+function linkedFile(id = "song") {
+  return {
+    id, folderId: "folder",
+    directoryHandle: { kind: "directory", name: "Music" },
+    fileHandle: { kind: "file", name: "song.mp3" },
+  } as import("./local-files").LinkedAudioFile;
+}
+it("stores linked audio references atomically without copying audio and removes them with the song", async () => {
+  const track = { ...song(), localFile: { folderId: "folder", folderName: "Music", path: "song.mp3" } };
+  const saved = await storage.addLinkedTrack(track, linkedFile());
+  expect(saved.blob).toBeUndefined();
+  expect(saved.localFile).toEqual(track.localFile);
+  expect(await rawRecords("audioBlobs")).toEqual([]);
+  expect(await storage.linkedFiles()).toEqual([linkedFile()]);
+  await storage.patchTrack(saved.id, { title: "Edited" });
+  expect((await storage.tracks())[0].localFile).toEqual(track.localFile);
+  await storage.deleteTrack(saved.id);
+  expect(await storage.linkedFiles()).toEqual([]);
+});
+it("does not leave a file reference behind when a linked song insertion fails", async () => {
+  await storage.addTrack(song());
+  const track = { ...song(), localFile: { folderId: "folder", folderName: "Music", path: "song.mp3" } };
+  await expect(storage.addLinkedTrack(track, linkedFile())).rejects.toBeDefined();
+  expect(await storage.linkedFiles()).toEqual([]);
+  expect(await (await storage.blob("song"))?.text()).toBe("original audio");
+});
+it("does not resurrect a deleted file reference during reconnection", async () => {
+  const track = { ...song(), localFile: { folderId: "folder", folderName: "Music", path: "song.mp3" } };
+  await storage.addLinkedTrack(track, linkedFile());
+  await storage.deleteTrack(track.id);
+  await storage.reconnectFile(linkedFile());
+  expect(await storage.linkedFiles()).toEqual([]);
+});
+it("upgrades a version 2 library without moving or losing existing audio and history", async () => {
+  const request = indexedDB.open("mytunes-library", 2);
+  await new Promise<void>((resolve, reject) => {
+    request.onupgradeneeded = () => {
+      for (const name of ["tracks", "audioBlobs", "listeningHistory", "playlists"])
+        request.result.createObjectStore(name, { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+  const db = request.result;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["tracks", "audioBlobs", "listeningHistory", "playlists"], "readwrite");
+    const { blob, ...metadata } = song();
+    tx.objectStore("tracks").put(metadata);
+    tx.objectStore("audioBlobs").put({ id: "song", blob });
+    tx.objectStore("listeningHistory").put({ id: "song", playCount: 22 });
+    tx.objectStore("playlists").put({ id: "list", name: "Mine", trackIds: ["song"] });
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+  db.close();
+  expect((await storage.tracks())[0].playCount).toBe(22);
+  expect(await (await storage.blob("song"))?.text()).toBe("original audio");
+  expect((await storage.playlists())[0].trackIds).toEqual(["song"]);
+  expect(await storage.linkedFiles()).toEqual([]);
+});
