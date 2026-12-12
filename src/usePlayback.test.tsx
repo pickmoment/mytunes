@@ -413,6 +413,47 @@ it("advances from video to native audio and ignores late iframe events", async (
   expect(player.playing).toBe(false);
   expect(storage.recordPlay).toHaveBeenCalledOnce();
 });
+
+it.each([0, 1, 2] as const)("applies app repeat mode %s when a channel video loops without an ENDED event", async repeat => {
+  const first = channelVideoTrack({ id: "u9tWCPWq32Y", title: "Short", artist: "Channel", publishedAt: "2026-12-12" });
+  const second = channelVideoTrack({ id: "M7lc1UVf-VE", title: "Next video", artist: "Channel", publishedAt: "2026-12-11" });
+  tracksRef.current.push(first, second);
+  shouldRecord = track => !isChannelTrack(track);
+  await act(async () => root.render(<Harness />));
+  await act(async () => player.startTrack(first.id, [first.id, second.id]));
+  let time = 0;
+  const api = { ...videoAPI(), getDuration: () => 76, getCurrentTime: () => time, seekTo: vi.fn((value: number) => { time = value; }) };
+  const media = player.youtube!.media;
+  await act(async () => { media.attach(api); media.changeState(1); player.setRepeat(repeat); });
+  await act(async () => { time = 75.8; media.poll(); time = 0.1; media.poll(); });
+  expect(player.currentId).toBe(repeat === 2 ? first.id : second.id);
+  expect(player.queue).toEqual([first.id, second.id]);
+  if (repeat === 2) {
+    expect(api.seekTo).toHaveBeenLastCalledWith(0, true);
+    await act(async () => media.changeState(1));
+    expect(media.ended).toBe(false);
+    expect(player.playing).toBe(true);
+  }
+  expect(storage.recordPlay).not.toHaveBeenCalled();
+});
+
+it("keeps an A–B video loop instead of advancing when the iframe restarts at the full-video boundary", async () => {
+  addVideo();
+  await act(async () => player.startTrack("video", ["video", "one"]));
+  let time = 0;
+  const api = { ...videoAPI(), getDuration: () => 76, getCurrentTime: () => time, seekTo: vi.fn((value: number) => { time = value; }) };
+  const media = player.youtube!.media;
+  await act(async () => { media.attach(api); media.changeState(1); });
+  await act(async () => { player.applySegmentLoop(10, 76); media.poll(); });
+  await act(async () => { time = 75.8; media.poll(); time = 0.1; media.poll(); });
+  expect(player.currentId).toBe("video");
+  expect(player.segmentLoop).toEqual({ trackId: "video", start: 10, end: 76 });
+  expect(api.seekTo).toHaveBeenLastCalledWith(10, true);
+  expect(media.currentTime).toBe(10);
+  await act(async () => media.changeState(1));
+  expect(player.playing).toBe(true);
+  expect(storage.recordPlay).toHaveBeenCalledOnce();
+});
 it("repeats whole videos as new sessions and stops a removed video", async () => {
   addVideo();
   await act(async () => player.startTrack("video", ["video", "one"]));

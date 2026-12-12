@@ -101,6 +101,7 @@ it("uses the latest paused segment if selection changes before the first iframe 
 });
 it("keeps a visible iframe, handles autoplay blocking, and does not recreate playback when the title changes", async () => {
   await render();
+  expect(options.playerVars.loop).toBe(0);
   await act(async () => options.events.onReady({ target: api }));
   expect(api.playVideo).toHaveBeenCalledOnce();
   expect(container.querySelector("iframe")?.title).toBe("YouTube 영상: My video");

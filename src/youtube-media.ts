@@ -48,6 +48,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   private pendingLoadSeek = false;
   private pendingLoadRate = false;
   private seeking?: { time: number; at: number };
+  private lastPlaybackSample?: { time: number; at: number; duration: number };
   readonly start: number;
   readonly stop?: number;
   errorMessage = "";
@@ -64,6 +65,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   // useSyncExternalStore needs the same snapshot until a media event publishes a change.
   get currentTime() { return this.time; }
   set currentTime(value: number) {
+    this.lastPlaybackSample = undefined;
     this.time = Math.max(0, Math.min(value, this.length || Infinity));
     this.endEmitted = false;
     if (this.state === 0) this.state = 2;
@@ -107,9 +109,11 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   }
   pause() {
     this.wantsPlay = false;
+    this.lastPlaybackSample = undefined;
     this.player?.pauseVideo();
   }
   attach(player: YouTubeAPIPlayer, videoId?: string) {
+    this.lastPlaybackSample = undefined;
     this.player = player;
     this.volume = this.level;
     this.muted = this.silent;
@@ -131,7 +135,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     if (this.wantsPlay) player.playVideo();
     else player.pauseVideo();
   }
-  detach() { this.player = undefined; this.loadingVideo = undefined; this.pendingLoadSeek = false; this.pendingLoadRate = false; }
+  detach() { this.player = undefined; this.loadingVideo = undefined; this.pendingLoadSeek = false; this.pendingLoadRate = false; this.lastPlaybackSample = undefined; }
   poll() {
     if (!this.player || this.loadingVideo) return;
     const fullDuration = this.player.getDuration();
@@ -153,17 +157,33 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
       else return;
     }
     if (this.endEmitted) return;
+    const previous = this.lastPlaybackSample;
+    const now = Date.now();
+    const playing = this.state === 1 && this.wantsPlay;
+    // Some embeds restart near zero without reporting ENDED. Require a
+    // playing sample at the very end of the same, finite video; app seeks
+    // clear this sample and are handled by the pending-seek guard above.
+    if (playing && this.stop === undefined && this.start === 0 && this.length > 0 && previous?.duration === this.length) {
+      const boundaryWindow = Math.min(2, this.length / 4, Math.max(0.75, ((now - previous.at) / 1000 + 0.25) * this.rate));
+      if (previous.time >= this.length - boundaryWindow && absoluteTime <= boundaryWindow && previous.time - absoluteTime > boundaryWindow) {
+        this.finish();
+        return;
+      }
+    }
     if (this.start > 0 && this.state === 1 && absoluteTime < this.start - 0.1) {
       this.currentTime = 0;
       return;
     }
     this.time = Math.max(0, Math.min(absoluteTime - this.start, this.length || Infinity));
+    if (playing) this.lastPlaybackSample = { time: absoluteTime, at: now, duration: this.length };
+    else if (this.state !== 3) this.lastPlaybackSample = undefined;
     this.emit("timeupdate");
-    if (this.stop !== undefined && absoluteTime >= this.start + this.length && this.length > 0 && this.state === 1) this.finish();
+    if (absoluteTime >= this.start + this.length && this.length > 0 && playing) this.finish();
   }
   private finish() {
     if (this.endEmitted) return;
     this.endEmitted = true;
+    this.lastPlaybackSample = undefined;
     this.state = 0;
     this.time = this.length;
     this.player?.pauseVideo();
@@ -184,9 +204,14 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
       } else if (this.wantsPlay && state === 5) this.player.playVideo();
     }
     if (this.pendingLoadRate && (state === 1 || state === 5)) { this.pendingLoadRate = false; this.playbackRate = this.rate; }
-    if (this.endEmitted && state !== 1) return;
-    if (this.endEmitted && state === 1) this.currentTime = 0;
-    else if (state === 1 && this.seeking?.at === Infinity) this.currentTime = this.time;
+    if (this.endEmitted) {
+      // Queue/repeat controls explicitly seek or call play() to restart.
+      // Ignore the iframe's own automatic replay after we have finished.
+      if (state === 1) this.player?.pauseVideo();
+      return;
+    }
+    if (state === 1 && this.seeking?.at === Infinity) this.currentTime = this.time;
+    if (state === 1) this.wantsPlay = true;
     this.state = state;
     this.poll();
     if (state === 0 && this.seeking) return;

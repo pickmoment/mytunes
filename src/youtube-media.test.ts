@@ -105,3 +105,82 @@ describe("YouTube segment transport", () => {
     expect(api.setPlaybackRate).toHaveBeenLastCalledWith(1.5);
   });
 });
+
+function fullVideo(duration = 76) {
+  const { api, at } = setup();
+  at(0);
+  api.getDuration = () => duration;
+  const media = new YouTubeMedia("short");
+  media.attach(api);
+  media.changeState(1);
+  const ended = vi.fn();
+  media.addEventListener("ended", ended);
+  return { media, api, at, ended };
+}
+
+describe("YouTube automatic replay boundaries", () => {
+  it("ends a full video at its duration even if the iframe never emits ENDED", () => {
+    const { media, at, ended } = fullVideo();
+    at(75.5); media.poll();
+    expect(ended).not.toHaveBeenCalled();
+    at(76); media.poll(); media.poll(); media.changeState(0);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(media.currentTime).toBe(76);
+    expect(media.ended).toBe(true);
+  });
+
+  it("detects a near-end to beginning wrap without duplicating completion or accepting automatic replay", () => {
+    const { media, api, at, ended } = fullVideo();
+    const playing = vi.fn();
+    media.addEventListener("playing", playing);
+    at(75.8); media.poll();
+    at(0.1); media.changeState(1);
+    media.poll(); media.changeState(1); media.changeState(0);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(playing).not.toHaveBeenCalled();
+    expect(api.pauseVideo).toHaveBeenCalled();
+    expect(media.currentTime).toBe(76);
+    expect(media.ended).toBe(true);
+  });
+
+  it("allows explicit replay and distinguishes app seeks from an automatic wrap", async () => {
+    const { media, api, at, ended } = fullVideo();
+    at(75.8); media.poll();
+    media.currentTime = 0;
+    media.poll(); media.changeState(1);
+    expect(ended).not.toHaveBeenCalled();
+    at(76); media.poll();
+    expect(ended).toHaveBeenCalledOnce();
+    await media.play();
+    media.changeState(1); media.poll();
+    expect(api.seekTo).toHaveBeenLastCalledWith(0, true);
+    expect(media.ended).toBe(false);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it("does not confuse an ordinary backward jump or a paused clock with a completed video", () => {
+    const { media, at, ended } = fullVideo();
+    at(30); media.poll(); at(0.1); media.poll();
+    expect(ended).not.toHaveBeenCalled();
+    at(75.8); media.poll();
+    media.pause();
+    at(76); media.poll();
+    expect(ended).not.toHaveBeenCalled();
+    media.changeState(2);
+    at(0.1); media.changeState(1);
+    expect(ended).not.toHaveBeenCalled();
+    at(75.8); media.poll(); at(0.1); media.poll();
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it("ignores wraps while duration is unknown or changes, such as a live stream", () => {
+    const { media, api, at, ended } = fullVideo(0);
+    at(75.8); media.poll(); at(0.1); media.poll();
+    expect(ended).not.toHaveBeenCalled();
+    api.getDuration = () => 76;
+    at(75.8); media.poll();
+    api.getDuration = () => 90;
+    at(0.1); media.poll();
+    expect(ended).not.toHaveBeenCalled();
+  });
+});
