@@ -50,7 +50,8 @@ import LibraryToolbar from "./LibraryToolbar";
 import SelectionToolbar from "./SelectionToolbar";
 import { useAppDialogs } from "./useAppDialogs";
 import { useTrackDeletion } from "./useTrackDeletion";
-import { channelTracks, isChannelTrack, loadYouTubeChannels } from "./youtube-channels";
+import { isChannelTrack } from "./youtube-channels";
+import { loadChannelPlaybackTracks } from "./saved-channel-videos";
 
 const DeleteTracksDialog = lazy(() => import("./DeleteTracksDialog"));
 const SharedLinksDialog = lazy(() => import("./SharedLinksDialog"));
@@ -143,9 +144,7 @@ export default function App() {
   });
   const { ready, busy, importFiles } = importer;
 
-  const [channelPlaybackTracks, setChannelPlaybackTracks] = useState<Track[]>(() => {
-    try { return channelTracks(loadYouTubeChannels()); } catch { return []; }
-  });
+  const [channelPlaybackTracks, setChannelPlaybackTracks] = useState<Track[]>(loadChannelPlaybackTracks);
   const [channelResults, setChannelResults] = useState<Track[]>([]);
   const registerChannelTracks = useCallback((next: Track[]) => {
     // Keep the active queue's snapshot available when a channel feed changes.

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { ReactNode } from "react";
 import {
   AudioLines,
   Ellipsis,
@@ -31,6 +32,7 @@ interface TrackCollectionProps {
   currentId?: string;
   playing: boolean;
   readOnly?: boolean;
+  renderReadOnlyAction?: (track: Track) => ReactNode;
   selectedTrackIds?: string[];
   allVisibleSelected?: boolean;
   lyricsLoadingId?: string;
@@ -51,6 +53,7 @@ export default function TrackCollection({
   currentId,
   playing,
   readOnly = false,
+  renderReadOnlyAction,
   selectedTrackIds = [],
   allVisibleSelected = false,
   lyricsLoadingId,
@@ -224,7 +227,7 @@ export default function TrackCollection({
                 {t.duration ? formatTime(t.duration) : "—"}
               </td>
               <td className="row-actions">
-                {readOnly ? <a href={t.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={`${t.title} YouTube에서 열기`} title="YouTube에서 열기"><ExternalLink size={16} /></a> : <>
+                {readOnly ? <>{renderReadOnlyAction?.(t)}<a href={t.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={`${t.title} YouTube에서 열기`} title="YouTube에서 열기"><ExternalLink size={16} /></a></> : <>
                 <IconButton
                   label={`${t.title} 플레이리스트에 추가`}
                   onClick={() => openPlaylistComposer?.([t.id])}
@@ -309,7 +312,7 @@ export default function TrackCollection({
             onCheck={() => void loadTrackLyrics?.(t)}
           />
           <div className="card-meta">
-            {readOnly ? <><span>{t.duration ? formatTime(t.duration) : "—"}</span><a href={t.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={`${t.title} YouTube에서 열기`} title="YouTube에서 열기"><ExternalLink size={16} /></a></> : <>
+            {readOnly ? <><span>{t.duration ? formatTime(t.duration) : "—"}</span>{renderReadOnlyAction?.(t)}<a href={t.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={`${t.title} YouTube에서 열기`} title="YouTube에서 열기"><ExternalLink size={16} /></a></> : <>
             <span>
               {t.bpm
                 ? `${t.bpmSource === "analysis" ? "≈ " : ""}${t.bpm} BPM`

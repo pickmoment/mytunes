@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ExternalLink, KeyRound, LayoutGrid, ListMusic, Menu, Play, Plus, RefreshCw, Search, Settings2, Share2, Shuffle, Trash2, Youtube } from "lucide-react";
-import { channelIdentity, channelTracks, channelVideoTrack, loadYouTubeChannels, parseYouTubeChannel, readChannelUploads, saveYouTubeChannels } from "./youtube-channels";
-import type { YouTubeChannel } from "./youtube-channels";
+import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, ChevronDown, ExternalLink, KeyRound, LayoutGrid, ListMusic, Menu, Play, Plus, RefreshCw, Search, Settings2, Share2, Shuffle, Trash2, Youtube } from "lucide-react";
+import { channelIdentity, channelVideoTrack, loadYouTubeChannels, parseYouTubeChannel, readChannelUploads, saveYouTubeChannels } from "./youtube-channels";
+import type { ChannelVideo, YouTubeChannel } from "./youtube-channels";
+import { loadSavedChannelVideos, saveChannelVideos } from "./saved-channel-videos";
 import { Dialog, IconButton } from "./ui";
 import type { Sort, SortDirection, Track } from "./types";
 import TrackCollection from "./TrackCollection";
@@ -39,10 +40,18 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
     catch { return { channels: [] as YouTubeChannel[], error: "저장한 채널을 읽지 못했어요. 브라우저 저장소를 확인하고 새로고침해 주세요." }; }
   });
   const [channels, setChannels] = useState(initial.channels);
+  const [initialSaved] = useState(() => {
+    try { return { videos: loadSavedChannelVideos(), error: "" }; }
+    catch { return { videos: [] as ChannelVideo[], error: "저장한 영상을 읽지 못했어요. 브라우저 저장소를 확인하고 새로고침해 주세요." }; }
+  });
+  const [savedVideos, setSavedVideos] = useState(initialSaved.videos);
+  const [savedError, setSavedError] = useState(initialSaved.error);
+  const [savedOnly, setSavedOnly] = useState(false);
   const channelsRef = useRef(channels);
   const [apiKey, setApiKey] = useState(readKey);
   const [keyOpen, setKeyOpen] = useState(false);
   const closeKeySettings = useCallback(() => setKeyOpen(false), []);
+  const [addOpen, setAddOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("added");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
@@ -58,6 +67,7 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
   });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState(initial.error);
+  const closeChannelAdd = useCallback(() => { setAddOpen(false); setError(""); }, []);
   const [notice, setNotice] = useState("");
   const [refreshComplete, setRefreshComplete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -135,6 +145,7 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
           throw new Error("이미 등록한 채널이에요.");
         persist([...channelsRef.current, channel]);
         setInput("");
+        setAddOpen(false);
         setChannelSelection(previous => previous === null ? null : [...new Set([...previous, channel.url])]);
         setNotice(`${channel.name} 채널을 등록했어요.`);
       } else if (!add) {
@@ -155,21 +166,39 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
       .sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0))
       .filter(video => { if (seen.has(video.id)) return false; seen.add(video.id); return true; });
   }, [selectedChannels]);
-  const allTracks = useMemo(() => channelTracks(channels), [channels]);
-  const results = useMemo(() => {
+  const allVideosById = useMemo(() => new Map([...savedVideos, ...channels.flatMap(channel => channel.videos || [])].map(video => [`youtube-channel:${video.id}`, video])), [savedVideos, channels]);
+  const allTracks = useMemo(() => [...allVideosById.values()].map(channelVideoTrack), [allVideosById]);
+  const recentVideoCount = useMemo(() => new Set(channels.flatMap(channel => (channel.videos || []).map(video => video.id))).size, [channels]);
+  const savedIds = useMemo(() => new Set(savedVideos.map(video => `youtube-channel:${video.id}`)), [savedVideos]);
+  function changeSaved(ids: string[], remove: boolean) {
+    if (initialSaved.error) return;
+    const next = new Map(savedVideos.map(video => [`youtube-channel:${video.id}`, video]));
+    for (const id of ids) {
+      if (remove) next.delete(id);
+      else { const video = allVideosById.get(id); if (video) next.set(id, video); }
+    }
+    const value = [...next.values()];
+    try { saveChannelVideos(value); setSavedVideos(value); setSavedError(""); }
+    catch { setSavedError("영상을 저장하지 못했어요. 브라우저 저장 공간과 권한을 확인해 주세요."); }
+  }
+  const videoResults = useMemo(() => {
     const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    const filtered = videos.map(channelVideoTrack).filter(track => terms.every(term => `${track.title} ${track.artist}`.toLocaleLowerCase().includes(term)));
-    return filtered.sort((a, b) => {
+    const filterAndSort = (items: ChannelVideo[]) => items.map(channelVideoTrack)
+      .filter(track => terms.every(term => `${track.title} ${track.artist}`.toLocaleLowerCase().includes(term)))
+      .sort((a, b) => {
       // Unknown publication dates stay at the end in either direction.
       if (sort === "added" && (!a.addedAt || !b.addedAt)) return a.addedAt ? -1 : b.addedAt ? 1 : 0;
       const comparison = sort === "added" ? a.addedAt - b.addedAt
         : (sort === "title" ? a.title : a.artist).localeCompare(sort === "title" ? b.title : b.artist, "ko", { numeric: true, sensitivity: "base" });
       return comparison * (sortDirection === "asc" ? 1 : -1);
     });
-  }, [videos, query, sort, sortDirection]);
+    return { recent: filterAndSort(videos), saved: filterAndSort(savedVideos) };
+  }, [videos, savedVideos, query, sort, sortDirection]);
+  const results = savedOnly ? videoResults.saved : videoResults.recent;
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectableTracksById = useMemo(() => new Map(allTracks.map(track => [track.id, track])), [allTracks]);
   const selectedTracks = selectedIds.map(id => selectableTracksById.get(id)).filter((track): track is Track => !!track);
+  const allSelectedSaved = selectedTracks.length > 0 && selectedTracks.every(track => savedIds.has(track.id));
   const allVisibleSelected = results.length > 0 && results.every(track => selectedSet.has(track.id));
   const hasHiddenSelection = selectedTracks.some(track => !results.some(result => result.id === track.id));
   useEffect(() => {
@@ -186,18 +215,29 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
   useEffect(() => onTracksChange(allTracks), [allTracks, onTracksChange]);
   useEffect(() => onResultsChange(results), [results, onResultsChange]);
   return <section className="channel-section" aria-label="YouTube 관심 채널">
-    <div className="channel-heading">
+    <div className="library-intro channel-heading">
       <IconButton label="메뉴 열기" className="mobile-menu" aria-expanded={!!menuOpen} aria-controls="library-sidebar" onClick={onMenu}><Menu size={21} /></IconButton>
-      <div><span className="eyebrow">YOUR CHANNELS</span><h1><Youtube size={27} />관심 채널</h1><p>좋아하는 채널의 새로운 영상, 음악 컬렉션과는 별도로.</p></div>
-      <IconButton label="YouTube API 설정" disabled={busy} onClick={() => { setError(""); setNotice(""); setKeyOpen(true); }}><Settings2 size={18} /></IconButton>
-      <button className="secondary channel-refresh" aria-label="새로고침" title={`선택한 ${selectedChannels.length}개 채널 새로고침`} aria-busy={busy} disabled={busy || !selectedChannels.length || !!initial.error} onClick={() => void update(false)}>{refreshComplete ? <Check size={15} /> : <RefreshCw size={15} className={busy ? "spin" : ""} />}<span>{refreshComplete ? "확인 완료" : "새로고침"}</span></button>
+      <span className="intro-mark" aria-hidden="true"><Youtube size={20} /></span>
+      <div className="intro-copy">
+        <span className="intro-eyebrow">YOUR CHANNELS</span>
+        <h1>관심 채널<span>.</span></h1>
+        <div className="intro-metrics" role="group" aria-label="관심 채널 요약">
+          <span><Youtube size={12} />채널 <strong>{channels.length}</strong>개</span>
+          <span><ListMusic size={12} />영상 <strong>{recentVideoCount}</strong>개</span>
+          <span><Bookmark size={12} />저장 <strong>{savedVideos.length}</strong>개</span>
+        </div>
+      </div>
+      <div className="channel-heading-actions">
+        <div className="channel-list-tools" role="group" aria-label="채널 관리">
+          <IconButton label="YouTube API 설정" disabled={busy} onClick={() => { setError(""); setNotice(""); setKeyOpen(true); }}><Settings2 size={18} /></IconButton>
+          <button className="secondary channel-refresh" aria-label="새로고침" title={`선택한 ${selectedChannels.length}개 채널 새로고침`} aria-busy={busy} disabled={busy || !selectedChannels.length || !!initial.error} onClick={() => void update(false)}>{refreshComplete ? <Check size={15} /> : <RefreshCw size={15} className={busy ? "spin" : ""} />}<span>{refreshComplete ? "확인 완료" : "새로고침"}</span></button>
+        </div>
+        <button className="primary add-main" disabled={busy || !!initial.error} onClick={() => { setError(""); setNotice(""); setAddOpen(true); }}><Plus size={16} />채널 등록</button>
+      </div>
     </div>
-    <form className="channel-add" onSubmit={event => { event.preventDefault(); void update(true); }}>
-      <label className="form-label">관심 채널 등록<input value={input} disabled={busy || !!initial.error} placeholder="https://www.youtube.com/@채널 또는 @핸들" required onChange={event => { setInput(event.target.value); setError(""); }} /></label>
-      <button className="primary" disabled={busy || !!initial.error}><Plus size={16} />채널 등록</button>
-    </form>
-    {error && !keyOpen && <p role="alert" className="form-error">{error}</p>}
+    {error && !keyOpen && !addOpen && <p role="alert" className="form-error">{error}</p>}
     {!keyOpen && <p role="status" className={notice ? "channel-notice" : "sr-only"}>{busy ? "채널의 최근 업로드를 확인하고 있어요…" : notice || (refreshComplete ? "최근 업로드를 확인했어요." : "")}</p>}
+    {savedError && <p role="alert" className="form-error">{savedError}</p>}
     {!!channels.length && <div className="channel-list-heading">
       <button type="button" className="channel-list-toggle" aria-label={channelsCollapsed ? "채널 목록 펼치기" : "채널 목록 접기"} aria-expanded={!channelsCollapsed} aria-controls="channel-filter-list" onClick={() => {
         const collapsed = !channelsCollapsed;
@@ -224,12 +264,22 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
       </div>)}
     </div>}
     <div className="channel-results">
-      <div><h2>최근 업로드 <span>{results.length}</span></h2><p>채널당 최근 공개 영상 최대 20개 · 새로고침으로 갱신</p></div>
+      <div className="channel-result-tabs" role="tablist" aria-label="영상 목록 보기" onKeyDown={event => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? false : event.key === "End" ? true : !savedOnly;
+        setSavedOnly(next);
+        event.currentTarget.querySelector<HTMLButtonElement>(next ? "#channel-saved-tab" : "#channel-recent-tab")?.focus();
+      }}>
+        <button type="button" role="tab" id="channel-recent-tab" aria-selected={!savedOnly} aria-controls="channel-video-results" tabIndex={savedOnly ? -1 : 0} onClick={() => setSavedOnly(false)}>최근 업로드 <span>{videoResults.recent.length}</span></button>
+        <button type="button" role="tab" id="channel-saved-tab" aria-selected={savedOnly} aria-controls="channel-video-results" tabIndex={savedOnly ? 0 : -1} onClick={() => setSavedOnly(true)}>저장한 영상 <span>{videoResults.saved.length}</span></button>
+      </div>
       <div className="view-toggle">
         <IconButton label="목록으로 보기" aria-pressed={layout === "list"} className={layout === "list" ? "selected" : ""} onClick={() => setLayout("list")}><ListMusic size={17} /></IconButton>
         <IconButton label="격자로 보기" aria-pressed={layout === "grid"} className={layout === "grid" ? "selected" : ""} onClick={() => setLayout("grid")}><LayoutGrid size={16} /></IconButton>
       </div>
     </div>
+    <div id="channel-video-results" role="tabpanel" aria-labelledby={savedOnly ? "channel-saved-tab" : "channel-recent-tab"}>
     <div className="channel-toolbar">
       <label className="search-box"><Search size={16} /><input ref={searchRef} aria-label="채널 영상 검색" placeholder="영상 제목, 채널 검색" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <SortMenu value={sort} direction={sortDirection} options={channelSortOptions} labelPrefix="영상 정렬" listLabel="영상 정렬 순서"
@@ -242,12 +292,23 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
         <strong>{selectedTracks.length}개 선택</strong>
         {hasHiddenSelection && <span className="hidden-selection-note">다른 검색 결과의 선택 포함</span>}
         <button className="selection-primary" onClick={() => { const ids = selectedTracks.map(track => track.id); void startTrack(ids[0], ids); }}><Play size={14} fill="currentColor" />선택 영상 재생</button>
+        <button disabled={!!initialSaved.error} onClick={() => changeSaved(selectedIds, allSelectedSaved)}><Bookmark size={14} fill={allSelectedSaved ? "currentColor" : "none"} />{allSelectedSaved ? "선택 영상 저장 해제" : "선택 영상 저장"}</button>
         <button className="clear-selection" onClick={() => setSelectedIds([])}>선택 해제</button>
       </>}
       {!selectedTracks.length && <><button disabled={!results.length} onClick={() => playResults()}><Play size={13} fill="currentColor" />전체 재생</button><IconButton label="검색 결과 셔플 재생" disabled={!results.length} onClick={() => playResults(true)}><Shuffle size={16} /></IconButton></>}
     </div><span className="result-summary">{results.length}개 영상</span></div>
-    {!results.length ? <div className="empty-state"><Youtube size={36} /><h3>{channels.length && !selectedChannels.length ? "채널을 선택해 주세요" : query ? "검색한 영상이 없어요" : channels.length ? "아직 표시할 영상이 없어요" : "자주 찾는 채널을 모아 보세요"}</h3><p>{channels.length && !selectedChannels.length ? "채널 버튼을 눌러 하나 이상 선택해 주세요." : query ? "검색어나 채널 선택을 바꿔 보세요." : channels.length ? "공개 업로드가 있는지 확인하거나 새로고침해 주세요." : "채널 주소를 등록하면 최근 업로드가 이곳에 모여요."}</p>{!apiKey && <button className="secondary" onClick={() => setKeyOpen(true)}><KeyRound size={16} />API 키 설정</button>}</div> :
-      <TrackCollection readOnly layout={layout} results={results.map(track => tracksById.get(track.id) || track)} currentId={currentId} playing={playing} startTrack={startTrack} selectedTrackIds={selectedIds} allVisibleSelected={allVisibleSelected} toggleTrackSelection={toggleTrackSelection} toggleVisibleSelection={toggleVisibleSelection} />}
+    {!results.length && savedOnly ? <div className="empty-state"><Bookmark size={36} /><h3>{query ? "검색한 영상이 없어요" : "저장한 영상이 없어요"}</h3><p>{query ? "검색어를 바꿔 보세요." : "최근 업로드의 북마크 버튼으로 다시 보고 싶은 영상을 저장하세요."}</p></div> :
+      !results.length ? <div className="empty-state"><Youtube size={36} /><h3>{channels.length && !selectedChannels.length ? "채널을 선택해 주세요" : query ? "검색한 영상이 없어요" : channels.length ? "아직 표시할 영상이 없어요" : "자주 찾는 채널을 모아 보세요"}</h3><p>{channels.length && !selectedChannels.length ? "채널 버튼을 눌러 하나 이상 선택해 주세요." : query ? "검색어나 채널 선택을 바꿔 보세요." : channels.length ? "공개 업로드가 있는지 확인하거나 새로고침해 주세요." : "채널 주소를 등록하면 최근 업로드가 이곳에 모여요."}</p>{!apiKey && <button className="secondary" onClick={() => setKeyOpen(true)}><KeyRound size={16} />API 키 설정</button>}</div> :
+      <TrackCollection readOnly layout={layout} results={results.map(track => tracksById.get(track.id) || track)} currentId={currentId} playing={playing} startTrack={startTrack} selectedTrackIds={selectedIds} allVisibleSelected={allVisibleSelected} toggleTrackSelection={toggleTrackSelection} toggleVisibleSelection={toggleVisibleSelection}
+        renderReadOnlyAction={track => <IconButton label={`${track.title} ${savedIds.has(track.id) ? "저장 해제" : "영상 저장"}`} title={savedIds.has(track.id) ? "저장 해제" : "영상 저장"} aria-pressed={savedIds.has(track.id)} className="channel-save-button" disabled={!!initialSaved.error} onClick={() => changeSaved([track.id], savedIds.has(track.id))}><Bookmark size={15} fill={savedIds.has(track.id) ? "currentColor" : "none"} /></IconButton>} />}
+    </div>
+    {addOpen && <Dialog title="관심 채널 등록" eyebrow="ADD CHANNEL" className="channel-add-dialog" close={closeChannelAdd} closeDisabled={busy} inactive={keyOpen}>
+      <form className="channel-add" onSubmit={event => { event.preventDefault(); void update(true); }}>
+        <label className="form-label">YouTube 채널 주소<input value={input} disabled={busy} placeholder="https://www.youtube.com/@채널 또는 @핸들" required onChange={event => { setInput(event.target.value); setError(""); }} /></label>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={closeChannelAdd}>취소</button><button className="primary" disabled={busy}>{busy ? <RefreshCw size={14} className="spin" /> : <Plus size={14} />}{busy ? "등록 중…" : "채널 등록"}</button></div>
+      </form>
+    </Dialog>}
     {keyOpen && <Dialog title="YouTube API 설정" eyebrow="CHANNEL SETTINGS" className="channel-key-dialog" close={closeKeySettings}>
       <label className="form-label">YouTube Data API v3 키
         <input type="password" autoComplete="off" spellCheck={false} disabled={busy} value={apiKey} placeholder="API 키 입력" onChange={event => {
