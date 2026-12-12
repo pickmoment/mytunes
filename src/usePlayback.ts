@@ -21,6 +21,7 @@ interface PlaybackOptions {
   notify: (message: string, duration?: number) => void;
   onRecord: (tracks: ListeningHistory[]) => void;
   onDuration: (id: string, duration: number) => void;
+  shouldRecord?: (track: Track) => boolean;
 }
 
 export function usePlayback({
@@ -30,6 +31,7 @@ export function usePlayback({
   notify,
   onRecord,
   onDuration,
+  shouldRecord,
 }: PlaybackOptions) {
   const [savedSession] = useState(readPlaybackSession);
   const [queue, setQueue] = useState<string[]>([]);
@@ -55,7 +57,7 @@ export function usePlayback({
   const playbackCounted = useRef(false);
   const previousUrl = useRef<string | undefined>(undefined);
   const getAudioElement = useCallback(() => audioRef.current, []);
-  const { restored, pendingSeek, saveCheckpoint, applyPendingSeek, getResumePosition } = usePlaybackSession({
+  const { restored, pendingSeek, saveCheckpoint, applyPendingSeek, getResumePosition, getSavedPositionCount, clearPlaybackPositions, resumePositionSaving } = usePlaybackSession({
     ready, savedSession, tracksRef, audioRef, getMedia: getMediaElement, playbackCounted, setQueue, startTrack,
     state: { currentId, queue, volume, muted, playbackRate, shuffle, repeat },
   });
@@ -105,6 +107,7 @@ export function usePlayback({
     if (ids) setQueue(ids);
     const active = getMedia();
     if (!resume && id === active?.dataset.trackId && (youtubeRef.current || audio.src)) {
+      resumePositionSaving();
       if (active.ended) playbackCounted.current = false;
       try {
         await active.play();
@@ -236,6 +239,8 @@ export function usePlayback({
     )
       return;
     playbackCounted.current = true;
+    const track = tracksRef.current.find(track => track.id === id);
+    if (track && shouldRecord && !shouldRecord(track)) return;
     try {
       onRecord(await storage.recordPlay(id));
     } catch {
@@ -263,6 +268,7 @@ export function usePlayback({
       const media = getMedia();
       if (media) {
         playbackCounted.current = false;
+        resumePositionSaving();
         media.currentTime = 0;
         void media.play()
           .catch(() => notify("재생 버튼을 눌러 다시 시작해 주세요."));
@@ -297,11 +303,13 @@ export function usePlayback({
     if (!audio) return;
     if (audio.ended) playbackCounted.current = false;
     if (!audio.paused) audio.pause();
-    else
+    else {
+      resumePositionSaving();
       void audio.play().catch((error) => {
         if (!(error instanceof DOMException && error.name === "AbortError"))
           notify("재생을 시작할 수 없습니다. 파일 또는 링크를 확인해 주세요.");
       });
+    }
   }
   function seekBy(delta: number) {
     const audio = getMedia();
@@ -353,6 +361,14 @@ export function usePlayback({
       setCurrentId(undefined);
       setDuration(0);
     }
+  }
+  function moveQueuedTrack(id: string, targetId: string, after: boolean) {
+    setQueue(previous => {
+      if (id === targetId || !previous.includes(id) || !previous.includes(targetId)) return previous;
+      const next = previous.filter(value => value !== id);
+      next.splice(next.indexOf(targetId) + (after ? 1 : 0), 0, id);
+      return next;
+    });
   }
   const mediaEvents = {
     onPlay: () => setPlaying(true),
@@ -417,6 +433,8 @@ export function usePlayback({
     onLoadedMetadata: () => { if (!youtubeRef.current) mediaEvents.onLoadedMetadata(); },
   };
   return {
+    getSavedPositionCount,
+    clearPlaybackPositions,
     localFileAccess,
     grantLocalFileAccess,
     dismissLocalFileAccess,
@@ -437,6 +455,7 @@ export function usePlayback({
     seekToMarker,
     moveToMarker,
     removeFromQueue,
+    moveQueuedTrack,
     duration,
     volume,
     setVolume,

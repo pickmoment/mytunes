@@ -10,6 +10,7 @@ import { PLAYBACK_SESSION_KEY, readPlaybackSession } from "./playback-session";
 import { TRACK_PROGRESS_KEY, readTrackProgress } from "./track-progress";
 import type { PlaybackSession } from "./playback-session";
 import type { Track } from "./types";
+import { channelVideoTrack, isChannelTrack } from "./youtube-channels";
 
 vi.mock("./storage", () => ({
   storage: { blob: vi.fn(), recordPlay: vi.fn() },
@@ -36,6 +37,7 @@ let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
 let paused: boolean;
 let unmounted: boolean;
 let ready = true;
+let shouldRecord: ((track: Track) => boolean) | undefined;
 const tracksRef = { current: [song("one"), song("two")] };
 const notify = vi.fn();
 const onRecord = vi.fn();
@@ -54,6 +56,7 @@ function Harness() {
     notify,
     onRecord,
     onDuration,
+    shouldRecord,
   });
   return (
     <>
@@ -100,6 +103,7 @@ it("plays previously saved Dropbox preview links through the direct file domain"
 beforeEach(async () => {
   localStorage.clear();
   ready = true;
+  shouldRecord = undefined;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "requestAnimationFrame",
@@ -309,6 +313,25 @@ describe("playback controller", () => {
 function addVideo() {
   tracksRef.current.push({ ...song("video"), source: "youtube", url: "https://www.youtube.com/watch?v=M7lc1UVf-VE" });
 }
+
+it("reorders and persists the queue without restarting playback, then follows the new order", async () => {
+  tracksRef.current.push(song("three"));
+  await act(async () => player.startTrack("one", ["one", "two", "three"]));
+  player.audioRef.current!.currentTime = 4;
+  await act(async () => player.audioEvents.onPlay());
+  const calls = play.mock.calls.length;
+  await act(async () => player.moveQueuedTrack("two", "one", false));
+  expect(player.queue).toEqual(["two", "one", "three"]);
+  expect(readPlaybackSession()?.queue).toEqual(["two", "one", "three"]);
+  expect(player.currentId).toBe("one");
+  expect(player.playing).toBe(true);
+  expect(player.audioRef.current!.currentTime).toBe(4);
+  expect(play).toHaveBeenCalledTimes(calls);
+  await act(async () => { player.moveQueuedTrack("missing", "one", false); player.moveQueuedTrack("one", "one", true); });
+  expect(player.queue).toEqual(["two", "one", "three"]);
+  await act(async () => player.next());
+  expect(player.currentId).toBe("three");
+});
 function videoAPI() {
   let time = 0;
   return {
@@ -324,6 +347,32 @@ function videoAPI() {
     destroy: vi.fn(),
   };
 }
+it("plays a separate channel queue through the shared transport without writing library history", async () => {
+  const first = channelVideoTrack({ id: "M7lc1UVf-VE", title: "Channel one", artist: "Channel", publishedAt: "2026-12-12" });
+  const second = channelVideoTrack({ id: "aqz-KE-bpKQ", title: "Channel two", artist: "Channel", publishedAt: "2026-12-11" });
+  tracksRef.current.push(first, second);
+  shouldRecord = track => !isChannelTrack(track);
+  await act(async () => root.render(<Harness />));
+  await act(async () => player.startTrack(first.id, [first.id, second.id]));
+  const media = player.youtube!.media;
+  const api = videoAPI();
+  await act(async () => { media.attach(api); media.changeState(1); });
+  expect(player.playing).toBe(true);
+  expect(storage.recordPlay).not.toHaveBeenCalled();
+  expect(onRecord).not.toHaveBeenCalled();
+  await act(async () => player.togglePlayback());
+  expect(api.pauseVideo).toHaveBeenCalled();
+  await act(async () => player.next());
+  expect(player.currentId).toBe(second.id);
+  expect(player.queue).toEqual([first.id, second.id]);
+  await act(async () => player.next());
+  expect(player.currentId).toBe(first.id);
+  // Returning to music replaces the queue and resumes normal history writes.
+  await act(async () => player.startTrack("one", ["one", "two"]));
+  await act(async () => player.audioEvents.onPlaying());
+  expect(player.queue).toEqual(["one", "two"]);
+  expect(storage.recordPlay).toHaveBeenCalledExactlyOnceWith("one");
+});
 it("uses actual video playback to count a session and controls the iframe transport", async () => {
   addVideo();
   await act(async () => player.startTrack("video", ["video", "one"]));
@@ -694,6 +743,94 @@ function configureLongTracks(duration = 600) {
   return audio;
 }
 
+it("clears all saved positions without seeking or recreating the active position on pause or exit", async () => {
+  const audio = configureLongTracks();
+  tracksRef.current[1].duration = 1200;
+  await act(async () => player.startTrack("one", ["one", "two"]));
+  audio.currentTime = 123;
+  await act(async () => player.startTrack("two"));
+  audio.currentTime = 456;
+  await act(async () => {
+    player.audioEvents.onPlay();
+    player.audioEvents.onPlaying();
+    player.setVolume(0.4);
+    player.setPlaybackRate(1.5);
+  });
+  expect(player.getSavedPositionCount()).toBe(2);
+  const records = vi.mocked(storage.recordPlay).mock.calls.length;
+  expect(player.clearPlaybackPositions()).toBe(2);
+  expect(audio.currentTime).toBe(456);
+  expect(player.playing).toBe(true);
+  expect(player.getSavedPositionCount()).toBe(0);
+  expect(readPlaybackSession()).toMatchObject({ currentId: "two", queue: ["one", "two"], position: 0, volume: 0.4, playbackRate: 1.5 });
+  await act(async () => {
+    player.audioEvents.onTimeUpdate();
+    player.audioEvents.onPause();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  expect(readTrackProgress().size).toBe(0);
+  expect(readPlaybackSession()?.position).toBe(0);
+  expect(storage.recordPlay).toHaveBeenCalledTimes(records);
+  // A late pause event from the old audio must not restore its deleted entry.
+  const pause = audio.pause;
+  audio.pause = () => { pause(); player.audioEvents.onPause(); };
+  await act(async () => player.startTrack("one"));
+  expect(audio.currentTime).toBe(0);
+  expect(readTrackProgress().has("two")).toBe(false);
+  await act(async () => player.startTrack("two"));
+  expect(audio.currentTime).toBe(0);
+});
+
+it("starts remembering again after an explicit resume without counting another play", async () => {
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 222;
+  await act(async () => player.audioEvents.onPlaying());
+  player.clearPlaybackPositions();
+  await act(async () => { audio.pause(); player.audioEvents.onPause(); });
+  expect(readPlaybackSession()?.position).toBe(0);
+  await act(async () => player.togglePlayback());
+  await act(async () => player.audioEvents.onPlaying());
+  expect(readTrackProgress().get("one")).toBe(222);
+  expect(readPlaybackSession()?.position).toBe(222);
+  expect(storage.recordPlay).toHaveBeenCalledOnce();
+});
+
+it("preserves stored and in-memory positions when cleanup fails", async () => {
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 123;
+  await act(async () => player.audioEvents.onPause());
+  const originalStorage = localStorage;
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => originalStorage.getItem(key),
+    setItem: (key: string, value: string) => originalStorage.setItem(key, value),
+    removeItem: () => { throw new DOMException("Blocked", "SecurityError"); },
+  });
+  expect(() => player.clearPlaybackPositions()).toThrow();
+  expect(player.getSavedPositionCount()).toBe(1);
+  expect(readTrackProgress().get("one")).toBe(123);
+  expect(readPlaybackSession()?.position).toBe(123);
+  vi.unstubAllGlobals();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+it("clears a channel video's saved position while keeping its media clock and queue", async () => {
+  const track = channelVideoTrack({ id: "M7lc1UVf-VE", title: "Long video", artist: "Channel", publishedAt: "2026-12-12" });
+  tracksRef.current.push(track);
+  await act(async () => player.startTrack(track.id, [track.id]));
+  const media = player.youtube!.media;
+  await act(async () => { media.attach({ ...videoAPI(), getDuration: () => 1200 }); media.changeState(1); });
+  await act(async () => { media.currentTime = 321; media.pause(); media.changeState(2); });
+  expect(player.getSavedPositionCount()).toBe(1);
+  player.clearPlaybackPositions();
+  await act(async () => window.dispatchEvent(new Event("pagehide")));
+  expect(media.currentTime).toBe(321);
+  expect(player.queue).toEqual([track.id]);
+  expect(readPlaybackSession()?.position).toBe(0);
+  expect(readTrackProgress().size).toBe(0);
+});
+
 it("remembers each long track when switching away, including the ten-minute boundary", async () => {
   const audio = configureLongTracks();
   tracksRef.current[1] = {...song("two"), duration: 1200, source: "url", url: "https://example.com/long.mp3"};
@@ -793,6 +930,47 @@ it("saves a paused long track on page exit and when the player unmounts", async 
   audio.currentTime = 345;
   await act(async () => { root.unmount(); unmounted = true; });
   expect(readTrackProgress().get("one")).toBe(345);
+});
+
+it("keeps the last checkpoint when unloaded audio temporarily reports zero", async () => {
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  await act(async () => player.seekTo(234));
+  // A media reload/error can reset currentTime before metadata is available.
+  audio.currentTime = 0;
+  Object.defineProperty(audio, "readyState", {configurable: true, value: 0});
+  await act(async () => {
+    player.audioEvents.onPause();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  const saved = readPlaybackSession()!;
+  expect(saved.position).toBe(234);
+  expect(readTrackProgress().get("one")).toBe(234);
+  await reloadWithBookmark(saved);
+  const restoredAudio = configureLongTracks();
+  await act(async () => player.audioEvents.onLoadedMetadata());
+  expect(restoredAudio.currentTime).toBe(234);
+});
+
+it("checkpoints long tracks during playback without needing an exit event", async () => {
+  vi.useFakeTimers();
+  const audio = configureLongTracks();
+  await act(async () => player.startTrack("one"));
+  audio.currentTime = 234;
+  await act(async () => {
+    vi.advanceTimersByTime(1000);
+    player.audioEvents.onTimeUpdate();
+  });
+  // Read persisted data before any pagehide, pause, or unmount cleanup.
+  expect(readPlaybackSession()).toMatchObject({currentId: "one", position: 234});
+  expect(readTrackProgress().get("one")).toBe(234);
+  audio.currentTime = 235;
+  await act(async () => {
+    vi.advanceTimersByTime(1000);
+    player.audioEvents.onTimeUpdate();
+  });
+  expect(readPlaybackSession()?.position).toBe(235);
+  expect(readTrackProgress().get("one")).toBe(235);
 });
 
 it("resumes long YouTube segments automatically at a position relative to their start", async () => {

@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   Palette,
+  Youtube,
 } from "lucide-react";
 import { IconButton } from "./ui";
 import type { Playlist, Track } from "./types";
@@ -164,6 +165,7 @@ export default function Sidebar({
           <span className="nav-count">{recentCount}</span>
         </button>
         <button className={`nav-item ${view === "hidden" ? "active" : ""}`} onClick={() => changeView("hidden")}><EyeOff size={19} /><span>숨긴 음악</span><span className="nav-count">{tracks.filter(track => track.hidden).length}</span></button>
+        <button className={`nav-item ${view === "channels" ? "active" : ""}`} onClick={() => changeView("channels")}><Youtube size={19} /><span>관심 채널</span></button>
       </nav>
       <div className="nav-label playlist-label">
         플레이리스트

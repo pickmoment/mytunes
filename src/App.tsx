@@ -50,10 +50,12 @@ import LibraryToolbar from "./LibraryToolbar";
 import SelectionToolbar from "./SelectionToolbar";
 import { useAppDialogs } from "./useAppDialogs";
 import { useTrackDeletion } from "./useTrackDeletion";
+import { channelTracks, isChannelTrack, loadYouTubeChannels } from "./youtube-channels";
 
 const DeleteTracksDialog = lazy(() => import("./DeleteTracksDialog"));
 const SharedLinksDialog = lazy(() => import("./SharedLinksDialog"));
 const ExportLinksDialog = lazy(() => import("./ExportLinksDialog"));
+const YouTubeChannels = lazy(() => import("./YouTubeChannels"));
 export default function App() {
   const { typography, selectTypography } = useTypography();
   const { theme, selectTheme } = useTheme();
@@ -139,13 +141,33 @@ export default function App() {
   });
   const { ready, busy, importFiles } = importer;
 
+  const [channelPlaybackTracks, setChannelPlaybackTracks] = useState<Track[]>(() => {
+    try { return channelTracks(loadYouTubeChannels()); } catch { return []; }
+  });
+  const [channelResults, setChannelResults] = useState<Track[]>([]);
+  const registerChannelTracks = useCallback((next: Track[]) => {
+    // Keep the active queue's snapshot available when a channel feed changes.
+    setChannelPlaybackTracks(previous => {
+      const known = new Map(previous.map(track => [track.id, track]));
+      for (const track of next) known.set(track.id, { ...track, duration: known.get(track.id)?.duration ?? track.duration });
+      return [...known.values()];
+    });
+  }, []);
+  const playbackTracksRef = useRef<Track[]>([]);
+  playbackTracksRef.current = [...tracks, ...channelPlaybackTracks];
+  const playbackTracksById = useMemo(() => new Map([...tracks, ...channelPlaybackTracks].map(track => [track.id, track])), [tracks, channelPlaybackTracks]);
+
   const playback = usePlayback({
     ready,
-    tracksRef,
-    results,
+    tracksRef: playbackTracksRef,
+    results: view === "channels" ? channelResults : results,
     notify,
     onRecord: applyListeningHistory,
-    onDuration: library.updateDuration,
+    shouldRecord: track => !isChannelTrack(track),
+    onDuration: (id, duration) => {
+      if (tracksById.has(id)) library.updateDuration(id, duration);
+      else setChannelPlaybackTracks(previous => previous.map(track => track.id === id && Math.abs(track.duration - duration) > 0.5 ? { ...track, duration } : track));
+    },
   });
   const {
     audioRef,
@@ -158,7 +180,7 @@ export default function App() {
     togglePlayback,
     seekBy,
   } = playback;
-  const current = currentId ? tracksById.get(currentId) : undefined;
+  const current = currentId ? playbackTracksById.get(currentId) : undefined;
   usePlayerShortcuts(searchRef, {
     toggle: togglePlayback,
     seek: seekBy,
@@ -187,6 +209,7 @@ export default function App() {
   }, [lyricsOpen, currentId]);
 
   async function addMarkerAt(id: string, time: number) {
+    if (!tracksById.has(id)) return false;
     const saved = await library.addMarker(id, time);
     if (saved) notify("현재 위치에 마커를 추가했어요. M 추가 · Z 이전 · X 다음");
     return saved;
@@ -267,6 +290,17 @@ export default function App() {
       />
       <div className="main-shell">
         <main>
+          {view === "channels" ? <Suspense fallback={<div className="empty-state"><LoaderCircle className="spin" /></div>}><YouTubeChannels
+            onMenu={() => setSidebarOpen(true)}
+            menuOpen={sidebarOpen}
+            onTracksChange={registerChannelTracks}
+            onResultsChange={setChannelResults}
+            tracksById={playbackTracksById}
+            layout={layout} setLayout={setLayout}
+            currentId={currentId} playing={playing}
+            startTrack={startTrack} playResults={playResults}
+            searchRef={searchRef}
+          /></Suspense> : <>
           <section className="library-intro" aria-label="내 음악 컬렉션">
             <span className="intro-mark" aria-hidden="true"><AudioLines size={20} /></span>
             <div className="intro-copy">
@@ -529,6 +563,7 @@ export default function App() {
               <span>좋아하는 음악과 조금 더 가까이.</span>
             </div>
           </section>
+          </>}
           <footer className="page-footer">
             <span>Built around your taste.</span>
             <span>mytunes © {new Date().getFullYear()}</span>
@@ -554,18 +589,20 @@ export default function App() {
       {queueOpen && (
         <QueuePanel
           queue={queue}
-          tracksById={tracksById}
+          tracksById={playbackTracksById}
           currentId={currentId}
           playing={playing}
           onClose={() => setQueueOpen(false)}
           onPlay={startTrack}
+          onReorder={playback.moveQueuedTrack}
         />
       )}
       <Player
         playback={playback}
         current={current}
         theme={theme}
-        hasResults={results.some(track => !track.hidden)}
+        hasResults={(view === "channels" ? channelResults : results).some(track => !track.hidden)}
+        libraryActions={!isChannelTrack(current)}
         lyricsOpen={lyricsOpen}
         queueOpen={queueOpen}
         onFavorite={(track) => void toggleFavorite(track)}
@@ -587,7 +624,7 @@ export default function App() {
       <PlaylistRenameDialog open={modal === "rename-playlist"} manager={playlistManager} closeModal={closeModal} />
       <PlaylistComposerDialog open={modal === "playlist"} manager={playlistManager}
         playlists={playlists} tracksById={tracksById} closeModal={closeModal} />
-      <AboutDialog open={modal === "about"} closeModal={closeModal} />
+      <AboutDialog open={modal === "about"} closeModal={closeModal} getSavedPositionCount={playback.getSavedPositionCount} clearPlaybackPositions={playback.clearPlaybackPositions} />
       {deleteTargets && <Suspense fallback={null}><DeleteTracksDialog tracks={deleteTargets} deleting={deleting} error={deletionError} onConfirm={() => void confirmDeletion()} close={closeDeletion} /></Suspense>}
       {editing && (
         <Suspense fallback={null}><TrackDetailsDialog

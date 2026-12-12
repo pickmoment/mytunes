@@ -8,12 +8,23 @@ function bytesLabel(bytes: number) {
   return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 }
 
-export default function AboutDialog({ open, closeModal }: { open: boolean; closeModal: () => void }) {
+export default function AboutDialog({ open, closeModal, getSavedPositionCount, clearPlaybackPositions }: {
+  open: boolean;
+  closeModal: () => void;
+  getSavedPositionCount: () => number;
+  clearPlaybackPositions: () => number;
+}) {
   const [storageUsage, setStorageUsage] = useState("");
   const [details, setDetails] = useState<Awaited<ReturnType<typeof storage.usage>>>();
   const [refresh, setRefresh] = useState(0);
   const [compacting, setCompacting] = useState(false);
   const [storageMessage, setStorageMessage] = useState("");
+  const [positionCount, setPositionCount] = useState(0);
+  const [confirmPositions, setConfirmPositions] = useState(false);
+  useEffect(() => {
+    setConfirmPositions(false);
+    if (open) setPositionCount(getSavedPositionCount());
+  }, [open, getSavedPositionCount]);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -103,6 +114,25 @@ export default function AboutDialog({ open, closeModal }: { open: boolean; close
           } catch (error) { setStorageMessage(storageErrorMessage(error)); }
           finally { setCompacting(false); }
         }}>{compacting ? "중복 데이터 정리 중" : "중복 데이터 정리"}</button>
+        <div className="position-cleanup">
+          <p>저장된 재생 위치 {positionCount}개</p>
+          <small>곡별 이어 듣기 위치와 마지막 재생 위치를 지웁니다. 현재 재생은 유지하며, 다시 재생을 시작하면 위치를 새로 기억해요.</small>
+          {confirmPositions ? <div role="group" aria-label="재생 위치 정리 확인">
+            <p>저장된 재생 위치를 모두 지울까요?</p>
+            <div className="dialog-actions">
+              <button type="button" className="secondary" onClick={() => setConfirmPositions(false)}>취소</button>
+              <button type="button" className="secondary" onClick={() => {
+                try {
+                  const count = clearPlaybackPositions();
+                  setPositionCount(getSavedPositionCount());
+                  setConfirmPositions(false);
+                  setStorageMessage(`${count}개 항목의 재생 위치를 지웠어요. 음악·영상 목록과 재생 기록은 유지됩니다.`);
+                  setRefresh(value => value + 1);
+                } catch (error) { setStorageMessage(storageErrorMessage(error)); }
+              }}>모두 지우기</button>
+            </div>
+          </div> : <button type="button" className="secondary" disabled={!positionCount || compacting} onClick={() => setConfirmPositions(true)}>재생 위치 정리</button>}
+        </div>
         {storageMessage && <p role="status">{storageMessage}</p>}
       </div>
       <div className="storage-usage">

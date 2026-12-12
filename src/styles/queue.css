@@ -80,6 +80,9 @@
 .queue-track small {
   font-size: 9px;
   color: #7c9967;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .queue-track.active strong {
   color: #c2eb98;
@@ -116,3 +119,17 @@
 .queue-index {
   color: #93a288;
 }
+.queue-row { display: flex; align-items: center; gap: 2px; position: relative; flex-shrink: 0; border-radius: 6px; }
+.queue-row .queue-track { flex: 1; }
+.queue-row .queue-track > .cover { flex-shrink: 0; }
+.queue-row .queue-index { flex-shrink: 0; }
+.queue-row .queue-now { flex-shrink: 0; }
+.queue-row .queue-drag-handle { width: 22px; flex-shrink: 0; cursor: grab; touch-action: none; }
+.queue-row .queue-drag-handle:active { cursor: grabbing; }
+.queue-order-actions { display: flex; flex-direction: column; flex-shrink: 0; }
+.queue-order-actions .icon-button { width: 24px; height: 24px; }
+.queue-row.is-dragging { opacity: .45; }
+.queue-row.drop-before::before, .queue-row.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.queue-row.drop-before::before { top: -3px; }
+.queue-row.drop-after::after { bottom: -3px; }
+.queue-drag-handle:focus-visible, .queue-order-actions .icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

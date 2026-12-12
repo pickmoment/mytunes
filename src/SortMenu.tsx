@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "lucide-react";
 import { defaultSortDirection } from "./library";
 import type { Sort, SortDirection } from "./types";
-const options: { value: Sort; asc: string; desc: string }[] = [
+export interface SortOption { value: Sort; asc: string; desc: string }
+const defaultOptions: SortOption[] = [
   { value: "added", asc: "오래된 추가순", desc: "최근 추가순" },
   { value: "title", asc: "제목 가나다순", desc: "제목 역순" },
   { value: "artist", asc: "아티스트 가나다순", desc: "아티스트 역순" },
@@ -16,11 +17,17 @@ export default function SortMenu({
   onChange,
   direction,
   onDirectionChange,
+  options = defaultOptions,
+  labelPrefix = "음악 정렬",
+  listLabel = "음악 정렬 순서",
 }: {
   value: Sort;
   onChange: (sort: Sort) => void;
   direction: SortDirection;
   onDirectionChange: () => void;
+  options?: readonly SortOption[];
+  labelPrefix?: string;
+  listLabel?: string;
 }) {
   const selected = options.find((option) => option.value === value)!;
   const label = selected[direction];
@@ -73,7 +80,7 @@ export default function SortMenu({
         <button
           ref={trigger}
           className="sort-trigger"
-          aria-label={`음악 정렬: ${label}`}
+          aria-label={`${labelPrefix}: ${label}`}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
@@ -95,7 +102,7 @@ export default function SortMenu({
             id={id}
             tabIndex={-1}
             role="listbox"
-            aria-label="음악 정렬 순서"
+            aria-label={listLabel}
             aria-activedescendant={`${id}-${active}`}
             className={`sort-options ${upward ? "opens-up" : ""}`}
             onKeyDown={(event) => {

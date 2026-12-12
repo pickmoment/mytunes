@@ -1,0 +1,223 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import YouTubeChannels from "./YouTubeChannels";
+import { loadYouTubeChannels, readChannelUploads, saveYouTubeChannels } from "./youtube-channels";
+import type { YouTubeChannel } from "./youtube-channels";
+vi.mock("./youtube-channels", async importOriginal => ({ ...await importOriginal<typeof import("./youtube-channels")>(), readChannelUploads: vi.fn() }));
+
+const first: YouTubeChannel = { url: "https://www.youtube.com/@music", name: "Music", channelId: "UCabcdefghijklmnopqrstuv", videos: [{ id: "M7lc1UVf-VE", title: "First song", artist: "Music", publishedAt: "2026-12-11" }] };
+const second: YouTubeChannel = { url: "https://www.youtube.com/@other", name: "Other", channelId: "UCabcdefghijklmnopqrstuw", videos: [{ id: "aqz-KE-bpKQ", title: "Second song", artist: "Other", publishedAt: "2026-12-12" }] };
+let root: Root;
+let container: HTMLDivElement;
+const startTrack = vi.fn(async () => {});
+const onTracksChange = vi.fn();
+const onResultsChange = vi.fn();
+const setLayout = vi.fn();
+const playResults = vi.fn();
+const onMenu = vi.fn();
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear(); sessionStorage.clear();
+  localStorage.setItem("mytunes-youtube-api-key", "test-key");
+  saveYouTubeChannels([first, second]);
+  container = document.createElement("div");
+  root = createRoot(container);
+});
+afterEach(async () => { await act(async () => root.unmount()); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+async function render(layout: "list" | "grid" = "list") { await act(async () => root.render(<YouTubeChannels onMenu={onMenu} onTracksChange={onTracksChange} onResultsChange={onResultsChange} tracksById={new Map()} layout={layout} setLayout={setLayout} playing={false} startTrack={startTrack} playResults={playResults} />)); }
+function button(text: string) { return [...container.querySelectorAll("button")].find(button => button.textContent === text)!; }
+
+it("sorts dates, titles and channel names in both directions without changing selection playback order", async () => {
+  await render();
+  const titles = () => [...container.querySelectorAll(".track-name strong")].map(element => element.textContent);
+  const click = async (selector: string) => { await act(async () => container.querySelector<HTMLButtonElement>(selector)!.click()); };
+  const choose = async (label: string) => {
+    await click(".sort-trigger");
+    await act(async () => [...container.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === label)!.click());
+  };
+  expect(titles()).toEqual(["Second song", "First song"]);
+  await click('[aria-label="정렬 방향 전환: 오래된 공개순"]');
+  expect(titles()).toEqual(["First song", "Second song"]);
+  await click('[aria-label="Second song 선택"]');
+  await click('[aria-label="First song 선택"]');
+  await choose("제목 가나다순");
+  expect(titles()).toEqual(["First song", "Second song"]);
+  await click('[aria-label="정렬 방향 전환: 제목 역순"]');
+  expect(titles()).toEqual(["Second song", "First song"]);
+  await choose("채널명 가나다순");
+  expect(titles()).toEqual(["First song", "Second song"]);
+  await click('[aria-label="정렬 방향 전환: 채널명 역순"]');
+  expect(titles()).toEqual(["Second song", "First song"]);
+  expect(onResultsChange.mock.lastCall![0].map((track: { title: string }) => track.title)).toEqual(["Second song", "First song"]);
+  await act(async () => button("선택 영상 재생").click());
+  expect(startTrack).toHaveBeenLastCalledWith("youtube-channel:aqz-KE-bpKQ", ["youtube-channel:aqz-KE-bpKQ", "youtube-channel:M7lc1UVf-VE"]);
+  expect(readChannelUploads).not.toHaveBeenCalled();
+});
+
+it("keeps unknown publication dates last in both date sort directions", async () => {
+  saveYouTubeChannels([{ ...first, videos: [...first.videos!, { id: "jNQXAC9IVRw", title: "Unknown date", artist: "Music", publishedAt: "" }] }, second]);
+  await render();
+  const titles = () => [...container.querySelectorAll(".track-name strong")].map(element => element.textContent);
+  expect(titles()).toEqual(["Second song", "First song", "Unknown date"]);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="정렬 방향 전환: 오래된 공개순"]')!.click());
+  expect(titles()).toEqual(["First song", "Second song", "Unknown date"]);
+});
+
+it("uses the shared collection and queues only the filtered channel videos for the shared player", async () => {
+  await render();
+  expect(container.querySelector(".track-name strong")?.textContent).toBe("Second song");
+  expect(container.querySelector('[aria-label="YouTube API 설정"]')).not.toBeNull();
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+  expect(container.querySelector('[aria-label="First song 좋아요"]')).toBeNull();
+  await act(async () => button("Music").click());
+  expect(container.querySelectorAll(".track-name")).toHaveLength(1);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="First song 재생"]')!.click());
+  expect(startTrack).toHaveBeenCalledWith("youtube-channel:M7lc1UVf-VE", ["youtube-channel:M7lc1UVf-VE"]);
+  expect(container.querySelector("iframe")).toBeNull();
+  expect(onTracksChange.mock.lastCall![0]).toHaveLength(2);
+  expect(onResultsChange.mock.lastCall![0].map((track: {id: string}) => track.id)).toEqual(["youtube-channel:M7lc1UVf-VE"]);
+  await act(async () => button("전체 재생").click());
+  expect(playResults).toHaveBeenCalledWith();
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="검색 결과 셔플 재생"]')!.click());
+  expect(playResults).toHaveBeenLastCalledWith(true);
+  expect(loadYouTubeChannels()).toHaveLength(2);
+});
+
+it("keeps API settings open while entering a key, restores it on remount, and clears the saved key", async () => {
+  localStorage.removeItem("mytunes-youtube-api-key");
+  await render();
+  expect(container.querySelector('input[type="password"]')).toBeNull();
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="YouTube API 설정"]')!.click());
+  const input = container.querySelector<HTMLInputElement>('input[type="password"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "sample-key");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(localStorage.getItem("mytunes-youtube-api-key")).toBe("sample-key");
+  expect(sessionStorage.getItem("mytunes-youtube-api-key")).toBeNull();
+  await act(async () => root.render(null));
+  await render();
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="YouTube API 설정"]')!.click());
+  expect(container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe("sample-key");
+  await act(async () => button("저장한 키 지우기").click());
+  expect(container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe("");
+  expect(localStorage.getItem("mytunes-youtube-api-key")).toBeNull();
+});
+
+it("uses the shared grid without library editing controls and requests a layout change", async () => {
+  await render("grid");
+  expect(container.querySelectorAll(".track-card")).toHaveLength(2);
+  expect(container.querySelector(".card-heart")).toBeNull();
+  expect(container.querySelectorAll(".card-selection")).toHaveLength(2);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Second song 재생"]')!.click());
+  expect(startTrack).toHaveBeenCalledWith("youtube-channel:aqz-KE-bpKQ", ["youtube-channel:aqz-KE-bpKQ", "youtube-channel:M7lc1UVf-VE"]);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="목록으로 보기"]')!.click());
+  expect(setLayout).toHaveBeenCalledWith("list");
+});
+
+it("selects without playing, preserves selection across layouts, and toggles all visible videos", async () => {
+  await render();
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.click());
+  expect(startTrack).not.toHaveBeenCalled();
+  expect(container.querySelector<HTMLInputElement>('[aria-label="현재 결과 전체 선택"]')!.indeterminate).toBe(true);
+  expect(container.textContent).toContain("1개 선택");
+  await render("grid");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.checked).toBe(true);
+  expect(container.querySelector<HTMLInputElement>('[aria-label="현재 결과 전체 선택"]')!.indeterminate).toBe(true);
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="현재 결과 전체 선택"]')!.click());
+  expect(container.textContent).toContain("2개 선택");
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="현재 결과 전체 선택"]')!.click());
+  expect(container.querySelector('[aria-label="First song 선택"]:checked')).toBeNull();
+  expect(startTrack).not.toHaveBeenCalled();
+});
+
+it("plays in selection order, appends whole-result selections, and moves reselected videos to the end", async () => {
+  await render();
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.click());
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="현재 결과 전체 선택"]')!.click());
+  await act(async () => button("선택 영상 재생").click());
+  expect(startTrack).toHaveBeenLastCalledWith("youtube-channel:M7lc1UVf-VE", ["youtube-channel:M7lc1UVf-VE", "youtube-channel:aqz-KE-bpKQ"]);
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.click());
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.click());
+  await act(async () => button("선택 영상 재생").click());
+  expect(startTrack).toHaveBeenLastCalledWith("youtube-channel:aqz-KE-bpKQ", ["youtube-channel:aqz-KE-bpKQ", "youtube-channel:M7lc1UVf-VE"]);
+});
+
+it("keeps selections across filters, plays only selected videos, and prunes unsubscribed videos", async () => {
+  await render();
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.click());
+  await act(async () => button("Other").click());
+  expect(container.textContent).toContain("다른 검색 결과의 선택 포함");
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="현재 결과 전체 선택"]')!.click());
+  await act(async () => button("선택 영상 재생").click());
+  expect(startTrack).toHaveBeenCalledWith("youtube-channel:M7lc1UVf-VE", ["youtube-channel:M7lc1UVf-VE", "youtube-channel:aqz-KE-bpKQ"]);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Music 구독 해제"]')!.click());
+  expect(container.textContent).toContain("1개 선택");
+  startTrack.mockClear();
+  await act(async () => button("선택 영상 재생").click());
+  expect(startTrack).toHaveBeenCalledWith("youtube-channel:aqz-KE-bpKQ", ["youtube-channel:aqz-KE-bpKQ"]);
+  await act(async () => button("선택 해제").click());
+  expect([...container.querySelectorAll("button")].some(button => button.textContent === "선택 영상 재생")).toBe(false);
+  expect(container.querySelector('input[type="checkbox"]:checked')).toBeNull();
+});
+
+it("retains the failed channel's cached videos while refreshing successful channels", async () => {
+  vi.mocked(readChannelUploads).mockImplementation(async channel => {
+    if (channel.url === second.url) throw new Error("할당량 초과");
+    const videos = [{ ...first.videos![0], title: "Updated song" }];
+    return { channel: { ...channel, videos }, videos };
+  });
+  await render();
+  await act(async () => button("새로고침").click());
+  expect(container.textContent).toContain("Updated song");
+  expect(container.textContent).toContain("Second song");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("1개 채널");
+  expect(loadYouTubeChannels()[0].videos![0].title).toBe("Updated song");
+});
+
+it("keeps refresh progress and completion out of the page layout and briefly acknowledges completion in the button", async () => {
+  vi.useFakeTimers();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  vi.mocked(readChannelUploads).mockImplementation(async channel => {
+    await pending;
+    return { channel, videos: channel.videos || [] };
+  });
+  await render();
+  await act(async () => button("새로고침").click());
+  expect(container.querySelector('[role="status"]')?.classList.contains("sr-only")).toBe(true);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("확인하고 있어요");
+  expect(container.querySelector(".channel-notice")).toBeNull();
+  await act(async () => finish());
+  expect(button("확인 완료").disabled).toBe(false);
+  expect(container.querySelector('[role="status"]')?.classList.contains("sr-only")).toBe(true);
+  expect(container.querySelector(".channel-notice")).toBeNull();
+  await act(async () => vi.advanceTimersByTime(2500));
+  expect(button("새로고침")).toBeDefined();
+  expect(readChannelUploads).toHaveBeenCalledTimes(2);
+});
+
+it("does not discard a subscription when saving its removal fails", async () => {
+  await render();
+  vi.stubGlobal("localStorage", { setItem: () => { throw new Error("Storage full"); } });
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Music 구독 해제"]')!.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("저장하지 못했어요");
+  expect(container.querySelector('[aria-label="Music 구독 해제"]')).not.toBeNull();
+});
+
+it("rejects a duplicate channel even when registered under its channel ID", async () => {
+  vi.mocked(readChannelUploads).mockResolvedValue({ channel: { ...first, url: `https://www.youtube.com/channel/${first.channelId}` }, videos: first.videos! });
+  await render();
+  const input = container.querySelector<HTMLInputElement>('.channel-add input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, `https://www.youtube.com/channel/${first.channelId}`);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(loadYouTubeChannels()).toHaveLength(2);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("이미 등록");
+});

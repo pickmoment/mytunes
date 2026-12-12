@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   AudioLines,
   Ellipsis,
+  ExternalLink,
   FileAudio,
   Headphones,
   Heart,
@@ -16,35 +17,45 @@ import TrackAnnotations from "./TrackAnnotations";
 import { formatTime, getPlayCount } from "./library";
 import type { Track } from "./types";
 
+function PublishedDate({ timestamp }: { timestamp: number }) {
+  const candidate = new Date(timestamp);
+  const date = timestamp && Number.isFinite(candidate.getTime()) ? candidate : undefined;
+  return <time dateTime={date?.toISOString()} title={date ? `공개 날짜 · ${date.toLocaleString("ko-KR")}` : "공개 날짜 미확인"}>
+    {date ? date.toLocaleDateString("ko-KR") : "—"}
+  </time>;
+}
+
 interface TrackCollectionProps {
   layout: "list" | "grid";
   results: Track[];
   currentId?: string;
   playing: boolean;
-  selectedTrackIds: string[];
-  allVisibleSelected: boolean;
+  readOnly?: boolean;
+  selectedTrackIds?: string[];
+  allVisibleSelected?: boolean;
   lyricsLoadingId?: string;
-  lyricsRequests: Set<string>;
-  inPlaylist: boolean;
+  lyricsRequests?: Set<string>;
+  inPlaylist?: boolean;
   startTrack: (id: string, ids?: string[]) => Promise<void>;
-  toggleTrackSelection: (id: string) => void;
-  toggleVisibleSelection: () => void;
-  loadTrackLyrics: (track: Track) => Promise<void>;
-  toggleFavorite: (track: Track) => Promise<void>;
-  openPlaylistComposer: (ids: string[]) => void;
-  removeFromCurrentPlaylist: (ids: string[]) => Promise<void>;
-  setEditing: (track: Track) => void;
+  toggleTrackSelection?: (id: string) => void;
+  toggleVisibleSelection?: () => void;
+  loadTrackLyrics?: (track: Track) => Promise<void>;
+  toggleFavorite?: (track: Track) => Promise<void>;
+  openPlaylistComposer?: (ids: string[]) => void;
+  removeFromCurrentPlaylist?: (ids: string[]) => Promise<void>;
+  setEditing?: (track: Track) => void;
 }
 export default function TrackCollection({
   layout,
   results,
   currentId,
   playing,
-  selectedTrackIds,
-  allVisibleSelected,
+  readOnly = false,
+  selectedTrackIds = [],
+  allVisibleSelected = false,
   lyricsLoadingId,
-  lyricsRequests,
-  inPlaylist,
+  lyricsRequests = new Set<string>(),
+  inPlaylist = false,
   startTrack,
   toggleTrackSelection,
   toggleVisibleSelection,
@@ -59,12 +70,13 @@ export default function TrackCollection({
     [selectedTrackIds],
   );
   const resultIds = useMemo(() => results.map((track) => track.id), [results]);
+  const selectable = !readOnly || !!toggleTrackSelection;
   return layout === "list" ? (
-    <div className="track-table">
+    <div className={readOnly ? "track-table channel-track-table" : "track-table"}>
       <table>
         <thead>
           <tr>
-            <th className="selection-cell">
+            {selectable && <th className="selection-cell">
               <input
                 type="checkbox"
                 checked={allVisibleSelected}
@@ -77,16 +89,16 @@ export default function TrackCollection({
                 onChange={toggleVisibleSelection}
                 aria-label="현재 결과 전체 선택"
               />
-            </th>
+            </th>}
 
-            <th className="track-title-cell">곡 정보</th>
-            <th className="album-cell">앨범</th>
-            <th className="genre-cell">장르</th>
-            <th className="bpm-cell">BPM</th>
+            <th className="track-title-cell">{readOnly ? "영상 정보" : "곡 정보"}</th>
+            {!readOnly && <th className="album-cell">앨범</th>}
+            {!readOnly && <th className="genre-cell">장르</th>}
+            {!readOnly && <th className="bpm-cell">BPM</th>}
             <th className="source-cell">소스</th>
-            <th className="play-count-cell" scope="col">
+            {!readOnly && <th className="play-count-cell" scope="col">
               재생횟수
-            </th>
+            </th>}
             <th className="time-cell">
               <span className="sr-only">재생 시간</span>
               <Headphones size={14} />
@@ -107,17 +119,17 @@ export default function TrackCollection({
                 void startTrack(t.id, resultIds);
               }}
             >
-              <td
+              {selectable && <td
                 className="selection-cell"
                 onDoubleClick={(event) => event.stopPropagation()}
               >
                 <input
                   type="checkbox"
                   checked={selectedIds.has(t.id)}
-                  onChange={() => toggleTrackSelection(t.id)}
+                  onChange={() => toggleTrackSelection?.(t.id)}
                   aria-label={`${t.title} 선택`}
                 />
-              </td>
+              </td>}
 
               <td>
                 <div className="track-info">
@@ -142,7 +154,7 @@ export default function TrackCollection({
                       onClick={() => void startTrack(t.id, resultIds)}
                     >
                       <strong>{t.title}</strong>
-                      <span>{t.artist}</span>
+                      {readOnly ? <span className="channel-credit"><span>{t.artist}</span><PublishedDate timestamp={t.addedAt} /></span> : <span>{t.artist}</span>}
                     </button>
                     <TrackAnnotations
                       showLyrics={false}
@@ -150,22 +162,20 @@ export default function TrackCollection({
                       loading={
                         lyricsLoadingId === t.id || lyricsRequests.has(t.id)
                       }
-                      onCheck={() => void loadTrackLyrics(t)}
+                      onCheck={() => void loadTrackLyrics?.(t)}
                     />
                   </div>
                 </div>
               </td>
-              <td className="album-cell">
-                <span className="cell-ellipsis">{t.album || "—"}</span>
-              </td>
-              <td className="genre-cell">
+              {!readOnly && <td className="album-cell"><span className="cell-ellipsis">{t.album || "—"}</span></td>}
+              {!readOnly && <td className="genre-cell">
                 {t.genre ? (
                   <span className="genre-tag">{t.genre}</span>
                 ) : (
                   <span className="muted">—</span>
                 )}
-              </td>
-              <td className="bpm-cell">
+              </td>}
+              {!readOnly && <td className="bpm-cell">
                 <span
                   className={`bpm-value ${t.bpm ? "" : "muted"}`}
                   title={
@@ -185,7 +195,7 @@ export default function TrackCollection({
                     </>
                   )}
                 </span>
-              </td>
+              </td>}
               <td className="source-cell">
                 <span className="source-badge">
                   {["url", "youtube"].includes(t.source) ? (
@@ -202,21 +212,22 @@ export default function TrackCollection({
                   </span>
                 </span>
               </td>
-              <td className="play-count-cell">
+              {!readOnly && <td className="play-count-cell">
                 <span
                   className="cell-ellipsis"
                   title={`${getPlayCount(t).toLocaleString("ko-KR")}회 재생`}
                 >
                   {getPlayCount(t).toLocaleString("ko-KR")}
                 </span>
-              </td>
+              </td>}
               <td className="time-cell">
                 {t.duration ? formatTime(t.duration) : "—"}
               </td>
               <td className="row-actions">
+                {readOnly ? <a href={t.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={`${t.title} YouTube에서 열기`} title="YouTube에서 열기"><ExternalLink size={16} /></a> : <>
                 <IconButton
                   label={`${t.title} 플레이리스트에 추가`}
-                  onClick={() => openPlaylistComposer([t.id])}
+                  onClick={() => openPlaylistComposer?.([t.id])}
                 >
                   <ListPlus size={16} />
                 </IconButton>
@@ -224,7 +235,7 @@ export default function TrackCollection({
                   <IconButton
                     label={`${t.title} 이 플레이리스트에서 빼기`}
                     className="remove-playlist-track"
-                    onClick={() => void removeFromCurrentPlaylist([t.id])}
+                    onClick={() => void removeFromCurrentPlaylist?.([t.id])}
                   >
                     <Minus size={15} />
                   </IconButton>
@@ -232,7 +243,7 @@ export default function TrackCollection({
                 <IconButton
                   label={`${t.title} ${t.favorite ? "좋아요 취소" : "좋아요"}`}
                   className={t.favorite ? "liked" : ""}
-                  onClick={() => void toggleFavorite(t)}
+                  onClick={() => void toggleFavorite?.(t)}
                 >
                   <Heart
                     size={16}
@@ -241,10 +252,10 @@ export default function TrackCollection({
                 </IconButton>
                 <IconButton
                   label={`${t.title} 정보 및 편집`}
-                  onClick={() => setEditing(t)}
+                  onClick={() => setEditing?.(t)}
                 >
                   <Ellipsis size={18} />
-                </IconButton>
+                </IconButton></>}
               </td>
             </tr>
           ))}
@@ -256,20 +267,18 @@ export default function TrackCollection({
       {results.map((t) => (
         <article
           key={t.id}
-          className={
-            currentId === t.id ? "track-card current-card" : "track-card"
-          }
+          className={`track-card ${currentId === t.id ? "current-card" : ""} ${readOnly && selectedIds.has(t.id) ? "channel-selected-card" : ""}`}
         >
           <div className="card-art">
             <Cover track={t} />
-            <label className="card-selection">
+            {selectable && <label className="card-selection">
               <input
                 type="checkbox"
                 checked={selectedIds.has(t.id)}
-                onChange={() => toggleTrackSelection(t.id)}
+                onChange={() => toggleTrackSelection?.(t.id)}
                 aria-label={`${t.title} 선택`}
               />
-            </label>
+            </label>}
             <button
               className="card-play"
               aria-label={`${t.title} 재생`}
@@ -277,13 +286,13 @@ export default function TrackCollection({
             >
               <Play size={21} fill="currentColor" />
             </button>
-            <IconButton
+            {!readOnly && <IconButton
               label={`${t.title} ${t.favorite ? "좋아요 취소" : "좋아요"}`}
               className={`card-heart ${t.favorite ? "liked" : ""}`}
-              onClick={() => void toggleFavorite(t)}
+              onClick={() => void toggleFavorite?.(t)}
             >
               <Heart size={17} fill={t.favorite ? "currentColor" : "none"} />
-            </IconButton>
+            </IconButton>}
           </div>
           <button
             className="card-name"
@@ -291,15 +300,16 @@ export default function TrackCollection({
             onClick={() => void startTrack(t.id, resultIds)}
           >
             <strong>{t.title}</strong>
-            <span>{t.artist}</span>
+            {readOnly ? <span className="channel-credit"><span>{t.artist}</span><PublishedDate timestamp={t.addedAt} /></span> : <span>{t.artist}</span>}
           </button>
           <TrackAnnotations
             showLyrics={false}
             track={t}
             loading={lyricsLoadingId === t.id || lyricsRequests.has(t.id)}
-            onCheck={() => void loadTrackLyrics(t)}
+            onCheck={() => void loadTrackLyrics?.(t)}
           />
           <div className="card-meta">
+            {readOnly ? <><span>{t.duration ? formatTime(t.duration) : "—"}</span><a href={t.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={`${t.title} YouTube에서 열기`} title="YouTube에서 열기"><ExternalLink size={16} /></a></> : <>
             <span>
               {t.bpm
                 ? `${t.bpmSource === "analysis" ? "≈ " : ""}${t.bpm} BPM`
@@ -308,7 +318,7 @@ export default function TrackCollection({
             <span>{t.genre || t.format}</span>
             <IconButton
               label={`${t.title} 플레이리스트에 추가`}
-              onClick={() => openPlaylistComposer([t.id])}
+              onClick={() => openPlaylistComposer?.([t.id])}
             >
               <ListPlus size={16} />
             </IconButton>
@@ -316,17 +326,17 @@ export default function TrackCollection({
               <IconButton
                 label={`${t.title} 이 플레이리스트에서 빼기`}
                 className="remove-playlist-track"
-                onClick={() => void removeFromCurrentPlaylist([t.id])}
+                onClick={() => void removeFromCurrentPlaylist?.([t.id])}
               >
                 <Minus size={15} />
               </IconButton>
             )}
             <IconButton
               label={`${t.title} 정보 및 편집`}
-              onClick={() => setEditing(t)}
+              onClick={() => setEditing?.(t)}
             >
               <Ellipsis size={17} />
-            </IconButton>
+            </IconButton></>}
           </div>
         </article>
       ))}

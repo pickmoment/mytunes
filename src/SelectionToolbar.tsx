@@ -43,7 +43,7 @@ export default function SelectionToolbar({
               {hasHiddenSelection && (
                 <span className="hidden-selection-note">다른 검색 결과의 선택 포함</span>
               )}
-              <button onClick={onAddToPlaylist}>
+              <button className="selection-primary" onClick={onAddToPlaylist}>
                 <ListPlus size={15} />플레이리스트에 추가
               </button>
               {inPlaylist && (

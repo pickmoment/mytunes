@@ -37,6 +37,7 @@ interface PlayerProps {
   current?: Track;
   theme: ThemeId;
   hasResults: boolean;
+  libraryActions?: boolean;
   lyricsOpen: boolean;
   queueOpen: boolean;
   onFavorite: (track: Track) => void;
@@ -52,6 +53,7 @@ export default function Player({
   current,
   theme,
   hasResults,
+  libraryActions = true,
   lyricsOpen,
   queueOpen,
   onFavorite,
@@ -147,7 +149,7 @@ export default function Player({
               {current?.artist || "좋아하는 음악으로 하루를 채워 보세요"}
             </span>
           </div>
-          {current && (
+          {current && libraryActions && (
             <IconButton
               label={
                 current.favorite ? "현재 곡 좋아요 취소" : "현재 곡 좋아요"
@@ -218,7 +220,7 @@ export default function Player({
             >
               {repeat === 2 ? <Repeat1 size={16} /> : <Repeat size={16} />}
             </IconButton>
-            <IconButton label="현재 위치에 마커 추가" title="현재 위치에 마커 추가 · M" className="quick-marker" disabled={!current || markerSaving} onClick={async () => {
+            <IconButton label="현재 위치에 마커 추가" title="현재 위치에 마커 추가 · M" className="quick-marker" disabled={!current || !libraryActions || markerSaving} onClick={async () => {
               const media = getMediaElement();
               if (!current || media?.dataset.trackId !== current.id || markerBusy.current) return;
               markerBusy.current = true; setMarkerSaving(true);
@@ -244,10 +246,10 @@ export default function Player({
               markers={trackMarkers(current)}
               getPosition={() => getMediaElement()?.currentTime ?? 0}
             />
-            <MarkerControls key={current?.id ?? "none"} track={current} position={position}
+            {libraryActions && <MarkerControls key={current?.id ?? "none"} track={current} position={position}
               getPosition={() => getMediaElement()?.dataset.trackId === current?.id ? getMediaElement()?.currentTime ?? null : null}
               onSeek={playback.seekToMarker} onMove={playback.moveToMarker}
-              onAdd={onAddMarker} onDelete={onDeleteMarker} onRename={onRenameMarker} />
+              onAdd={onAddMarker} onDelete={onDeleteMarker} onRename={onRenameMarker} />}
             <span>{formatTime(position)}</span>
             <input
               aria-label="재생 위치"
