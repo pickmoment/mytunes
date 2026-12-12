@@ -28,6 +28,44 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 async function render(layout: "list" | "grid" = "list") { await act(async () => root.render(<YouTubeChannels onMenu={onMenu} onTracksChange={onTracksChange} onResultsChange={onResultsChange} tracksById={new Map()} layout={layout} setLayout={setLayout} playing={false} startTrack={startTrack} playResults={playResults} />)); }
 function button(text: string) { return [...container.querySelectorAll("button")].find(button => button.textContent === text)!; }
+async function selectChannels(names: string[]) {
+  const all = container.querySelector<HTMLButtonElement>('[aria-label="전체 채널 선택"]')!;
+  if (all.getAttribute("aria-pressed") !== "true") await act(async () => all.click());
+  await act(async () => all.click());
+  for (const name of names) await act(async () => button(name).click());
+}
+
+it("toggles multiple channel buttons without checkboxes and refreshes only the selected channels", async () => {
+  const third = { url: "https://www.youtube.com/@third", name: "Third", videos: [{ id: "jNQXAC9IVRw", title: "Third song", artist: "Third", publishedAt: "2026-12-10" }] };
+  saveYouTubeChannels([first, second, third]);
+  vi.mocked(readChannelUploads).mockImplementation(async channel => ({ channel, videos: channel.videos || [] }));
+  await render();
+  expect(container.querySelector('.channel-filters input[type="checkbox"]')).toBeNull();
+  await selectChannels(["Music", "Other"]);
+  expect(button("Music").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Other").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Third").getAttribute("aria-pressed")).toBe("false");
+  expect(container.querySelector('[aria-label="전체 채널 선택"]')?.getAttribute("aria-pressed")).toBe("mixed");
+  expect(container.querySelectorAll(".track-name")).toHaveLength(2);
+  await act(async () => button("새로고침").click());
+  expect(vi.mocked(readChannelUploads).mock.calls.map(([channel]) => channel.url)).toEqual([first.url, second.url]);
+  expect(loadYouTubeChannels().some(channel => channel.name === "Third")).toBe(true);
+  await selectChannels([]);
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="새로고침"]')!.disabled).toBe(true);
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="관심 채널 공유"]')!.disabled).toBe(true);
+  expect(container.textContent).toContain("채널을 선택해 주세요");
+});
+
+it("opens sharing with only the selected channels", async () => {
+  await import("./ChannelShareDialog");
+  await render();
+  await selectChannels(["Other"]);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="관심 채널 공유"]')!.click());
+  expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("관심 채널 공유");
+  expect(container.querySelectorAll('[aria-label="공유 채널 목록"] .shared-track')).toHaveLength(1);
+  expect(container.querySelector('[aria-label="공유 채널 목록"]')?.textContent).toContain("Other");
+  expect(container.querySelector('[aria-label="공유 채널 목록"]')?.textContent).not.toContain("Music");
+});
 
 it("sorts dates, titles and channel names in both directions without changing selection playback order", async () => {
   await render();
@@ -72,7 +110,7 @@ it("uses the shared collection and queues only the filtered channel videos for t
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
   expect(container.querySelector('[aria-label="First song 좋아요"]')).toBeNull();
-  await act(async () => button("Music").click());
+  await selectChannels(["Music"]);
   expect(container.querySelectorAll(".track-name")).toHaveLength(1);
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="First song 재생"]')!.click());
   expect(startTrack).toHaveBeenCalledWith("youtube-channel:M7lc1UVf-VE", ["youtube-channel:M7lc1UVf-VE"]);
@@ -150,7 +188,7 @@ it("plays in selection order, appends whole-result selections, and moves reselec
 it("keeps selections across filters, plays only selected videos, and prunes unsubscribed videos", async () => {
   await render();
   await act(async () => container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.click());
-  await act(async () => button("Other").click());
+  await selectChannels(["Other"]);
   expect(container.textContent).toContain("다른 검색 결과의 선택 포함");
   await act(async () => container.querySelector<HTMLInputElement>('[aria-label="현재 결과 전체 선택"]')!.click());
   await act(async () => button("선택 영상 재생").click());

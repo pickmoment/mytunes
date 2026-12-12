@@ -1,0 +1,7 @@
+.channel-share-dialog .shared-track { min-height: 58px; padding: 10px 12px; gap: 10px; }
+.channel-share-dialog .shared-track-icon { width: 30px; height: 30px; border-radius: 7px; }
+.channel-share-dialog .shared-track-copy { gap: 4px; }
+.channel-share-dialog .shared-track-copy strong { font-size: 11px; }
+.channel-share-dialog .shared-track-copy small { font-size: 9px; }
+.channel-share-dialog .shared-safety { margin-top: 12px; }
+.channel-share-dialog > .primary { min-height: 36px; font-size: 11px; margin-top: 18px; }

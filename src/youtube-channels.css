@@ -27,6 +27,9 @@ body:has(.channel-section) { min-width: 320px; }
 .channel-filters > button, .channel-chip { display: flex; align-items: center; gap: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 2px; }
 .channel-filters > button, .channel-chip > button:first-child { padding: 4px 8px; font-size: 11px; line-height: 14px; }
 .channel-filters .active { background: var(--accent-soft); color: var(--accent-text, var(--accent)); border-radius: 5px; }
+.channel-chip:has(> button[aria-pressed="true"]) { background: var(--accent-soft); border-color: var(--accent-border); }
+.channel-chip > button[aria-pressed="false"] { color: var(--muted); }
+.channel-filters > .channel-share-button { margin-left: auto; gap: 5px; color: var(--text-secondary); }
 .channel-filters > button { min-height: 30px; padding: 0 10px; }
 .channel-chip { max-width: 100%; min-width: 0; }
 .channel-chip > a, .channel-chip > .icon-button { flex-shrink: 0; }

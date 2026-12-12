@@ -62,3 +62,23 @@ it("handles shared links on first mount and closes them when removed from the UR
   await hashchange("#other=changed");
   expect(dialogs.modal).toBe("theme");
 });
+
+it("opens channel shares exclusively and cleans up only their hash parameter", async () => {
+  await act(async () => dialogs.setModal("about"));
+  await hashchange("#channels=payload&other=keep");
+  expect(dialogs.modal).toBeNull();
+  expect(dialogs.sharedHash).toBeNull();
+  expect(dialogs.sharedChannelsHash).toBe("#channels=payload&other=keep");
+  await act(async () => dialogs.closeModal());
+  expect(dialogs.sharedChannelsHash).not.toBeNull();
+  await act(async () => dialogs.closeSharedChannels());
+  expect(dialogs.sharedChannelsHash).toBeNull();
+  expect(window.location.hash).toBe("#other=keep");
+  await act(async () => root.unmount());
+  history.replaceState(null, "", "/#channels=initial");
+  root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Harness />));
+  expect(dialogs.sharedChannelsHash).toBe("#channels=initial");
+  await hashchange("#other=changed");
+  expect(dialogs.sharedChannelsHash).toBeNull();
+});

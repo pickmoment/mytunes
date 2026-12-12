@@ -55,6 +55,12 @@ export function channelIdentity(channel: YouTubeChannel) {
   return parsed.channelId || decodeURIComponent(parsed.url).toLocaleLowerCase("en-US");
 }
 
+export function sameYouTubeChannel(a: YouTubeChannel, b: YouTubeChannel) {
+  const aId = a.channelId || parseYouTubeChannel(a.url).channelId;
+  const bId = b.channelId || parseYouTubeChannel(b.url).channelId;
+  return channelIdentity(a) === channelIdentity(b) || !!(aId && bId && aId === bId);
+}
+
 export function loadYouTubeChannels(): YouTubeChannel[] {
   const raw: unknown = JSON.parse(localStorage.getItem(CHANNELS_STORAGE_KEY) || "[]");
   if (!Array.isArray(raw)) throw new Error("저장한 채널 목록을 읽지 못했어요.");

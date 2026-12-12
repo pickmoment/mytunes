@@ -56,6 +56,7 @@ const DeleteTracksDialog = lazy(() => import("./DeleteTracksDialog"));
 const SharedLinksDialog = lazy(() => import("./SharedLinksDialog"));
 const ExportLinksDialog = lazy(() => import("./ExportLinksDialog"));
 const YouTubeChannels = lazy(() => import("./YouTubeChannels"));
+const ChannelShareDialog = lazy(() => import("./ChannelShareDialog"));
 export default function App() {
   const { typography, selectTypography } = useTypography();
   const { theme, selectTheme } = useTheme();
@@ -76,7 +77,8 @@ export default function App() {
   } = library;
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [addTab, setAddTab] = useState<"file" | "url">("file");
-  const { modal, editing, sharedHash, setModal, setEditing, closeModal, closeEdit, closeShared, closeDeletedTrack } = useAppDialogs();
+  const { modal, editing, sharedHash, sharedChannelsHash, setModal, setEditing, closeModal, closeEdit, closeShared, closeSharedChannels, closeDeletedTrack } = useAppDialogs();
+  const [channelListVersion, setChannelListVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -290,7 +292,7 @@ export default function App() {
       />
       <div className="main-shell">
         <main>
-          {view === "channels" ? <Suspense fallback={<div className="empty-state"><LoaderCircle className="spin" /></div>}><YouTubeChannels
+          {view === "channels" ? <Suspense fallback={<div className="empty-state"><LoaderCircle className="spin" /></div>}><YouTubeChannels key={channelListVersion}
             onMenu={() => setSidebarOpen(true)}
             menuOpen={sidebarOpen}
             onTracksChange={registerChannelTracks}
@@ -614,6 +616,12 @@ export default function App() {
         setQueueOpen={setQueueOpen}
       />
       {sharedHash && <Suspense fallback={null}><SharedLinksDialog key={sharedHash} hash={sharedHash} existing={tracks} ready={ready} importing={!!busy} progress={busy} onImport={importer.importSharedLinks} close={closeShared} /></Suspense>}
+      {sharedChannelsHash && <Suspense fallback={null}><ChannelShareDialog key={sharedChannelsHash} mode="receive" hash={sharedChannelsHash} close={closeSharedChannels} onImported={count => {
+        setChannelListVersion(previous => previous + 1);
+        changeView("channels");
+        closeSharedChannels();
+        notify(count ? `${count}개 관심 채널을 등록했어요. 새로고침으로 영상을 확인해 보세요.` : "공유받은 채널이 이미 등록되어 있어요.");
+      }} /></Suspense>}
       <AppearanceDialog open={modal === "theme"} theme={theme} selectTheme={selectTheme}
         typography={typography} selectTypography={selectTypography} closeModal={closeModal} />
       {modal === "export-links" && <Suspense fallback={null}><ExportLinksDialog tracks={tracks} playlists={playlists} results={results} selectedIds={selectedTrackIds} close={closeModal} /></Suspense>}
