@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { Check, ExternalLink, KeyRound, LayoutGrid, ListMusic, Menu, Play, Plus, RefreshCw, Search, Settings2, Share2, Shuffle, Trash2, Youtube } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ExternalLink, KeyRound, LayoutGrid, ListMusic, Menu, Play, Plus, RefreshCw, Search, Settings2, Share2, Shuffle, Trash2, Youtube } from "lucide-react";
 import { channelIdentity, channelTracks, channelVideoTrack, loadYouTubeChannels, parseYouTubeChannel, readChannelUploads, saveYouTubeChannels } from "./youtube-channels";
 import type { YouTubeChannel } from "./youtube-channels";
 import { Dialog, IconButton } from "./ui";
@@ -12,6 +12,7 @@ import { defaultSortDirection } from "./library";
 import "./youtube-channels.css";
 
 const KEY = "mytunes-youtube-api-key";
+const COLLAPSED_KEY = "mytunes-channel-list-collapsed";
 const ChannelShareDialog = lazy(() => import("./ChannelShareDialog"));
 const channelSortOptions: SortOption[] = [
   { value: "added", asc: "오래된 공개순", desc: "최신 공개순" },
@@ -49,6 +50,12 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
   const [channelSelection, setChannelSelection] = useState<string[] | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const closeChannelShare = useCallback(() => setShareOpen(false), []);
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const closeChannelOrder = useCallback(() => setOrderOpen(false), []);
+  const [channelsCollapsed, setChannelsCollapsed] = useState(() => {
+    try { return localStorage.getItem(COLLAPSED_KEY) === "true"; } catch { return false; }
+  });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState(initial.error);
   const [notice, setNotice] = useState("");
@@ -78,6 +85,16 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
     saveYouTubeChannels(next);
     channelsRef.current = next;
     setChannels(next);
+  }
+  function moveChannel(url: string, direction: -1 | 1) {
+    if (operation.current) return;
+    const next = [...channelsRef.current];
+    const index = next.findIndex(channel => channel.url === url);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    try { persist(next); setOrderError(""); }
+    catch { setOrderError("채널 순서를 저장하지 못했어요. 브라우저 저장 공간과 권한을 확인해 주세요."); }
   }
   async function update(add: boolean) {
     if (operation.current || initial.error) return;
@@ -181,7 +198,18 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
     </form>
     {error && !keyOpen && <p role="alert" className="form-error">{error}</p>}
     {!keyOpen && <p role="status" className={notice ? "channel-notice" : "sr-only"}>{busy ? "채널의 최근 업로드를 확인하고 있어요…" : notice || (refreshComplete ? "최근 업로드를 확인했어요." : "")}</p>}
-    {!!channels.length && <div className="channel-filters" aria-label="등록한 채널">
+    {!!channels.length && <div className="channel-list-heading">
+      <button type="button" className="channel-list-toggle" aria-label={channelsCollapsed ? "채널 목록 펼치기" : "채널 목록 접기"} aria-expanded={!channelsCollapsed} aria-controls="channel-filter-list" onClick={() => {
+        const collapsed = !channelsCollapsed;
+        setChannelsCollapsed(collapsed);
+        try { localStorage.setItem(COLLAPSED_KEY, String(collapsed)); } catch { /* Keep the toggle usable without storage. */ }
+      }}><ChevronDown size={14} /><span>등록한 채널</span><span>{selectedChannels.length}/{channels.length}개 선택</span></button>
+      <div className="channel-actions">
+        {channels.length > 1 && <button type="button" disabled={busy || !!initial.error} onClick={() => { setOrderError(""); setOrderOpen(true); }}><ArrowUpDown size={13} />순서 변경</button>}
+        <button type="button" aria-label="관심 채널 공유" disabled={!selectedChannels.length || busy || !!initial.error} onClick={() => setShareOpen(true)}><Share2 size={13} />채널 공유</button>
+      </div>
+    </div>}
+    {!!channels.length && <div id="channel-filter-list" className="channel-filters" aria-label="등록한 채널" hidden={channelsCollapsed}>
       <button aria-label="전체 채널 선택" aria-pressed={allChannelsSelected ? true : selectedChannels.length ? "mixed" : false} className={allChannelsSelected ? "active" : ""} onClick={() => setChannelSelection(allChannelsSelected ? [] : null)}>전체 채널 <span>{selectedChannels.length}/{channels.length}</span></button>
       {channels.map(channel => <div className="channel-chip" key={channel.url}>
         <button className={selectedChannels.includes(channel) ? "active" : ""} aria-pressed={selectedChannels.includes(channel)} title={channel.checkedAt ? `마지막 확인: ${new Date(channel.checkedAt).toLocaleString("ko-KR")}` : undefined} onClick={() => toggleChannel(channel.url)}>{channel.name}</button>
@@ -194,7 +222,6 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
           } catch { setError("채널 해제를 저장하지 못했어요. 브라우저 저장소를 확인해 주세요."); }
         }}><Trash2 size={13} /></IconButton>
       </div>)}
-      <button type="button" className="channel-share-button" aria-label="관심 채널 공유" disabled={!selectedChannels.length || busy || !!initial.error} onClick={() => setShareOpen(true)}><Share2 size={13} />채널 공유</button>
     </div>}
     <div className="channel-results">
       <div><h2>최근 업로드 <span>{results.length}</span></h2><p>채널당 최근 공개 영상 최대 20개 · 새로고침으로 갱신</p></div>
@@ -238,6 +265,17 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
       }}>저장한 키 지우기</button>
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+    </Dialog>}
+    {orderOpen && <Dialog title="채널 순서 변경" eyebrow="CHANNEL ORDER" close={closeChannelOrder} className="channel-order-dialog">
+      <p>위·아래 버튼으로 순서를 바꾸세요. 변경한 순서는 자동으로 저장돼요.</p>
+      <ol className="channel-order-list">{channels.map((channel, index) => <li key={channel.url}>
+        <span className="channel-order-number" aria-hidden="true">{index + 1}</span>
+        <span className="channel-order-name" title={channel.name}>{channel.name}</span>
+        <IconButton label={`${channel.name} 위로 이동`} disabled={busy || index === 0} onClick={() => moveChannel(channel.url, -1)}><ArrowUp size={14} /></IconButton>
+        <IconButton label={`${channel.name} 아래로 이동`} disabled={busy || index === channels.length - 1} onClick={() => moveChannel(channel.url, 1)}><ArrowDown size={14} /></IconButton>
+      </li>)}</ol>
+      {orderError && <p className="form-error" role="alert">{orderError}</p>}
+      <div className="dialog-actions"><button className="secondary" onClick={closeChannelOrder}>닫기</button></div>
     </Dialog>}
     {shareOpen && <Suspense fallback={null}><ChannelShareDialog mode="send" channels={selectedChannels} close={closeChannelShare} /></Suspense>}
   </section>;

@@ -23,13 +23,19 @@ body:has(.channel-section) { min-width: 320px; }
 .channel-section button:focus-visible, .channel-section a:focus-visible, .channel-section summary:focus-visible, .channel-section input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .channel-refresh { min-width: 90px; }
 .channel-notice { position: fixed; right: 20px; bottom: calc(var(--player-height) + 16px); z-index: 65; max-width: calc(100vw - 40px); margin: 0; padding: 10px 14px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: 0 6px 24px #0003; color: var(--text-secondary); font-size: 11px; line-height: 1.7; }
-.channel-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0; }
+.channel-list-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.channel-list-toggle { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0; color: var(--text-secondary); font-size: 11px; }
+.channel-list-toggle > span:last-child { color: var(--muted); font-size: 10px; }
+.channel-list-toggle[aria-expanded="false"] > svg { transform: rotate(-90deg); }
+.channel-actions { display: flex; gap: 6px; margin-left: auto; }
+.channel-actions > button { display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
+.channel-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 18px; }
+.channel-filters[hidden] { display: none; }
 .channel-filters > button, .channel-chip { display: flex; align-items: center; gap: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 2px; }
 .channel-filters > button, .channel-chip > button:first-child { padding: 4px 8px; font-size: 11px; line-height: 14px; }
 .channel-filters .active { background: var(--accent-soft); color: var(--accent-text, var(--accent)); border-radius: 5px; }
 .channel-chip:has(> button[aria-pressed="true"]) { background: var(--accent-soft); border-color: var(--accent-border); }
 .channel-chip > button[aria-pressed="false"] { color: var(--muted); }
-.channel-filters > .channel-share-button { margin-left: auto; gap: 5px; color: var(--text-secondary); }
 .channel-filters > button { min-height: 30px; padding: 0 10px; }
 .channel-chip { max-width: 100%; min-width: 0; }
 .channel-chip > a, .channel-chip > .icon-button { flex-shrink: 0; }
@@ -62,6 +68,12 @@ body:has(.channel-section) { min-width: 320px; }
   .channel-section .channel-track-table th:last-child { width: 32px; }
 }
 .channel-key-dialog > .form-label { margin-top: 24px; }
+.channel-order-dialog > p:not(.form-error) { margin: 18px 0 12px; color: var(--muted); font-size: 11px; line-height: 1.8; }
+.channel-order-list { list-style: none; padding: 0; margin: 0; max-height: min(50vh, 400px); overflow-y: auto; }
+.channel-order-list > li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.channel-order-number { min-width: 20px; color: var(--muted); font-size: 10px; text-align: center; }
+.channel-order-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.channel-order-list .icon-button { flex-shrink: 0; width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); }
 .channel-key-dialog p { margin: 12px 0; color: var(--muted); font-size: 12px; line-height: 1.9; }
 .channel-key-dialog a { color: var(--accent-text, var(--accent)); text-decoration: underline; }
 .channel-key-dialog a svg { vertical-align: middle; }

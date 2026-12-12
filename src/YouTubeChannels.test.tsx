@@ -35,6 +35,61 @@ async function selectChannels(names: string[]) {
   for (const name of names) await act(async () => button(name).click());
 }
 
+it("persists channel order across refresh and remount while retaining selections and cached videos", async () => {
+  vi.mocked(readChannelUploads).mockImplementation(async channel => ({ channel, videos: channel.videos || [] }));
+  await render();
+  await selectChannels(["Music"]);
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.click());
+  await act(async () => button("순서 변경").click());
+  const move = (label: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+  expect(move("Music 위로 이동").disabled).toBe(true);
+  expect(move("Other 아래로 이동").disabled).toBe(true);
+  await act(async () => move("Music 아래로 이동").click());
+  expect(loadYouTubeChannels()).toEqual([second, first]);
+  expect([...container.querySelectorAll(".channel-order-name")].map(row => row.textContent)).toEqual(["Other", "Music"]);
+  await act(async () => button("닫기").click());
+  expect(button("Music").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Other").getAttribute("aria-pressed")).toBe("false");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="First song 선택"]')!.checked).toBe(true);
+  expect(readChannelUploads).not.toHaveBeenCalled();
+  await act(async () => button("새로고침").click());
+  expect(loadYouTubeChannels().map(channel => channel.name)).toEqual(["Other", "Music"]);
+  await act(async () => root.render(null));
+  await render();
+  expect([...container.querySelectorAll('.channel-chip > button[aria-pressed]')].map(row => row.textContent)).toEqual(["Other", "Music"]);
+});
+
+it("keeps the current channel order and reports failed persistence in the order dialog", async () => {
+  await render();
+  await act(async () => button("순서 변경").click());
+  const getItem = localStorage.getItem.bind(localStorage);
+  vi.stubGlobal("localStorage", { getItem, setItem: () => { throw new Error("Storage full"); } });
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Other 위로 이동"]')!.click());
+  expect(container.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("채널 순서를 저장하지 못했어요");
+  expect([...container.querySelectorAll(".channel-order-name")].map(row => row.textContent)).toEqual(["Music", "Other"]);
+  expect(loadYouTubeChannels()).toEqual([first, second]);
+});
+
+it("remembers collapsing the channel list without changing selection, results or refresh scope", async () => {
+  vi.mocked(readChannelUploads).mockImplementation(async channel => ({ channel, videos: channel.videos || [] }));
+  await render();
+  await selectChannels(["Other"]);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="채널 목록 접기"]')!.click());
+  expect(container.querySelector<HTMLElement>(".channel-filters")!.hidden).toBe(true);
+  expect(container.querySelector(".channel-list-toggle")?.textContent).toContain("1/2개 선택");
+  expect(container.querySelectorAll(".track-name")).toHaveLength(1);
+  await act(async () => button("새로고침").click());
+  expect(vi.mocked(readChannelUploads).mock.calls.map(([channel]) => channel.url)).toEqual([second.url]);
+  await act(async () => root.render(null));
+  await render();
+  expect(container.querySelector<HTMLElement>(".channel-filters")!.hidden).toBe(true);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="채널 목록 펼치기"]')!.click());
+  expect(container.querySelector<HTMLElement>(".channel-filters")!.hidden).toBe(false);
+  await act(async () => root.render(null));
+  await render();
+  expect(container.querySelector<HTMLElement>(".channel-filters")!.hidden).toBe(false);
+});
+
 it("toggles multiple channel buttons without checkboxes and refreshes only the selected channels", async () => {
   const third = { url: "https://www.youtube.com/@third", name: "Third", videos: [{ id: "jNQXAC9IVRw", title: "Third song", artist: "Third", publishedAt: "2026-12-10" }] };
   saveYouTubeChannels([first, second, third]);
