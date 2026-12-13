@@ -1,4 +1,4 @@
-import { snailPose } from "./snail";
+import { snailPose } from "./snail-motion";
 import { recentPulses, type Groove } from "./groove";
 import { grooveMotion, type GrooveVisualOptions } from "./groove-motion";
 

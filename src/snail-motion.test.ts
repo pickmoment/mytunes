@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyzeGroove, type Groove } from "./groove";
-import { snailPose } from "./snail";
+import { snailPose } from "./snail-motion";
 
 const signal = (level: number): Groove => ({
   duration: 5,
