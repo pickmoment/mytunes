@@ -140,6 +140,28 @@ afterEach(async () => {
 });
 
 describe("playback controller", () => {
+  it("advances repeated notification skips past a track whose local file is still loading", async () => {
+    const handlers = new Map<MediaSessionAction, MediaSessionActionHandler>();
+    vi.stubGlobal("navigator", { mediaSession: {
+      setActionHandler: (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+        if (handler) handlers.set(action, handler);
+        else handlers.delete(action);
+      },
+    } });
+    tracksRef.current = [song("one"), song("two"), song("three")];
+    await act(async () => player.startTrack("one", ["one", "two", "three"]));
+    let resolveSecond!: (blob: Blob) => void;
+    vi.mocked(storage.blob).mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve; }));
+    await act(async () => {
+      handlers.get("nexttrack")!({ action: "nexttrack" });
+      handlers.get("nexttrack")!({ action: "nexttrack" });
+    });
+    expect(player.currentId).toBe("three");
+    await act(async () => resolveSecond(new Blob(["late audio"])));
+    expect(player.currentId).toBe("three");
+    expect(player.audioRef.current!.dataset.trackId).toBe("three");
+  });
+
   it("connects notification controls to the current queue with idempotent play and pause", async () => {
     const handlers = new Map<MediaSessionAction, MediaSessionActionHandler>();
     vi.stubGlobal("navigator", { mediaSession: {

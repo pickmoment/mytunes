@@ -55,6 +55,7 @@ export function usePlayback({
   const getMedia = useCallback((): PlaybackMedia | null => youtubeRef.current ?? audioRef.current, []);
   const getMediaElement = useCallback((): PlaybackMedia | null => youtubeRef.current ?? audioRef.current, [youtube]);
   const playRequest = useRef(0);
+  const navigationTarget = useRef<string | undefined>(undefined);
   const playbackCounted = useRef(false);
   const previousUrl = useRef<string | undefined>(undefined);
   const getAudioElement = useCallback(() => audioRef.current, []);
@@ -99,6 +100,7 @@ export function usePlayback({
     const track = tracksRef.current.find((t) => t.id === id),
       audio = audioRef.current;
     if (!track || !audio) return;
+    navigationTarget.current = id;
     const requestId = ++playRequest.current;
     setLocalFileAccess(undefined);
     sleepPausedRef.current = false;
@@ -125,6 +127,7 @@ export function usePlayback({
     if (track.source === "youtube") {
       const videoId = youtubeVideoId(track.url || "");
       if (!videoId) {
+        navigationTarget.current = active?.dataset.trackId;
         notify("올바른 YouTube 영상 주소가 아닙니다. 링크를 다시 추가해 주세요.");
         return;
       }
@@ -155,6 +158,7 @@ export function usePlayback({
         (track.source === "local" ? await storage.blob(id) : undefined);
     } catch (error) {
       if (requestId === playRequest.current) {
+        navigationTarget.current = active?.dataset.trackId;
         if (error instanceof LocalFileAccessError)
           setLocalFileAccess({ error, trackId: id, resume });
         else notify(track.localFile && error instanceof Error ? error.message : "음악 파일을 읽지 못했습니다. 다시 시도해 주세요.", track.localFile ? 8000 : undefined);
@@ -168,6 +172,7 @@ export function usePlayback({
       return;
     const source = blob ? URL.createObjectURL(blob) : track.url ? normalizeDropboxUrl(track.url) : undefined;
     if (!source) {
+      navigationTarget.current = active?.dataset.trackId;
       notify("음악 파일을 찾을 수 없습니다.");
       return;
     }
@@ -262,10 +267,11 @@ export function usePlayback({
     void startTrack(ids[0], ids);
   }
   function next(direction = 1, ended = false) {
+    const selectedId = navigationTarget.current ?? getMedia()?.dataset.trackId ?? currentId;
     const availableIds = new Set(tracksRef.current.filter(track => !track.hidden).map((track) => track.id));
     const ids = queue.filter((id) => availableIds.has(id));
     if (!ids.length) return;
-    if (ended && repeat === 2 && availableIds.has(currentId || "")) {
+    if (ended && repeat === 2 && availableIds.has(selectedId || "")) {
       const media = getMedia();
       if (media) {
         playbackCounted.current = false;
@@ -276,14 +282,14 @@ export function usePlayback({
       }
       return;
     }
-    const index = ids.indexOf(currentId || "");
-    const previousIndex = queue.indexOf(currentId || "");
+    const index = ids.indexOf(selectedId || "");
+    const previousIndex = queue.indexOf(selectedId || "");
     const adjacent = direction > 0
       ? queue.slice(previousIndex + 1).find(id => availableIds.has(id))
       : queue.slice(0, Math.max(0, previousIndex)).reverse().find(id => availableIds.has(id));
     let nextIndex = index >= 0 ? index + direction : adjacent ? ids.indexOf(adjacent) : direction > 0 ? ids.length : -1;
     if (shuffle && direction > 0 && ids.length > 1) {
-      const choices = ids.filter((id) => id !== currentId);
+      const choices = ids.filter((id) => id !== selectedId);
       void startTrack(choices[Math.floor(Math.random() * choices.length)]);
       return;
     }
@@ -360,6 +366,7 @@ export function usePlayback({
       previousUrl.current = undefined;
       clearSegmentLoop();
       setCurrentId(undefined);
+      navigationTarget.current = undefined;
       setDuration(0);
     }
   }
@@ -437,6 +444,7 @@ export function usePlayback({
     track: tracksRef.current.find(track => track.id === currentId),
     playing,
     getMedia: getMediaElement,
+    getTrack: () => tracksRef.current.find(track => track.id === getMedia()?.dataset.trackId),
     play: () => { if (getMedia()?.paused) togglePlayback(); },
     pause: () => getMedia()?.pause(),
     previous: () => {

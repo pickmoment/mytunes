@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, StrictMode } from "react";
+import { act, StrictMode, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useMediaSession } from "./useMediaSession";
@@ -65,9 +65,72 @@ it("publishes song details, artwork and playback state, and refreshes edited met
   expect(session.playbackState).toBe("playing");
   track = { ...song, title: "Edited", artwork: undefined };
   playing = false;
+  Object.defineProperty(media, "paused", { configurable: true, value: true });
   await render();
   expect(session.metadata).toMatchObject({ title: "Edited", artwork: [] });
   expect(session.playbackState).toBe("paused");
+});
+
+it("updates the OS clock and playback state from media events without a React render", async () => {
+  await render();
+  media.currentTime = 37;
+  Object.defineProperty(media, "paused", { configurable: true, value: true });
+  media.dispatchEvent(new Event("pause"));
+  expect(session.playbackState).toBe("paused");
+  expect(session.setPositionState).toHaveBeenLastCalledWith({ duration: 100, playbackRate: 1, position: 37 });
+  Object.defineProperty(media, "paused", { configurable: true, value: false });
+  media.dispatchEvent(new Event("playing"));
+  expect(session.playbackState).toBe("playing");
+});
+
+it("republishes the timeline after metadata is replaced and on return from background", async () => {
+  await render();
+  session.setPositionState.mockClear();
+  track = { ...song, title: "New title" };
+  await render();
+  expect(session.setPositionState).toHaveBeenLastCalledWith({ duration: 100, playbackRate: 1, position: 25 });
+  session.setPositionState.mockClear();
+  session.metadata = null;
+  media.currentTime = 45;
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(session.metadata).toMatchObject({ title: "New title" });
+  expect(session.setPositionState).toHaveBeenLastCalledWith({ duration: 100, playbackRate: 1, position: 45 });
+  media.currentTime = 50;
+  window.dispatchEvent(new Event("pageshow"));
+  expect(session.setPositionState).toHaveBeenLastCalledWith({ duration: 100, playbackRate: 1, position: 50 });
+});
+
+it("uses the live track when native audio switches before the background UI has rendered", async () => {
+  let liveTrack = song;
+  function LiveHarness() {
+    useMediaSession({ track: song, playing, getMedia, getTrack: () => liveTrack, ...actions });
+    return null;
+  }
+  await act(async () => root.render(<LiveHarness />));
+  liveTrack = { ...song, id: "two", title: "Next song", duration: 180 };
+  media.dataset.trackId = "two";
+  media.currentTime = 2;
+  Object.defineProperty(media, "duration", { configurable: true, value: NaN });
+  media.dispatchEvent(new Event("loadedmetadata"));
+  expect(session.metadata).toMatchObject({ title: "Next song" });
+  expect(session.setPositionState).toHaveBeenLastCalledWith({ duration: 180, playbackRate: 1, position: 2 });
+});
+
+it("commits external next-track commands before returning to the OS", async () => {
+  let committed = "one";
+  function BackgroundHarness() {
+    const [id, setId] = useState("one");
+    useEffect(() => { committed = id; }, [id]);
+    useMediaSession({ track: { ...song, id }, playing, getMedia, ...actions,
+      next: () => setId("two"),
+    });
+    return null;
+  }
+  await act(async () => root.render(<BackgroundHarness />));
+  await act(async () => {
+    handlers.get("nexttrack")!({ action: "nexttrack" });
+    expect(committed).toBe("two");
+  });
 });
 
 it("routes system controls through the latest playback callbacks and validates seek details", async () => {
