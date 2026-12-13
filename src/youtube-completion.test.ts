@@ -34,6 +34,14 @@ it("never completes because the clock reaches or stalls at the end", () => {
   for (let i = 0; i < 12; i++) expect(at(79.101)).toBe(false);
 });
 
+it("confirms a complete replay when the precise duration is unavailable and metadata stays rounded", () => {
+  const { at } = setup(1, 80);
+  for (let time = 76; time <= 79; time += 0.25) expect(at(time)).toBe(false);
+  expect(at(0, 3, 150)).toBe(false);
+  expect(at(0.1)).toBe(false);
+  expect(at(0.35)).toBe(true);
+});
+
 it("rejects a sudden near-end seek followed by a reset", () => {
   const { at } = setup();
   at(20); at(78.9);

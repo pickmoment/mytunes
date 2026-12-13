@@ -33,7 +33,11 @@ export class YouTubeCompletion {
     }
     if (previous && duration === previous.duration && rate === previous.rate) {
       const elapsed = (now - previous.at) / 1000;
-      const remaining = duration - previous.time;
+      // Some clients never expose the fractional duration (80 for 79.101).
+      // Treat integer metadata as a subsecond interval, still requiring a
+      // natural tail, an actual reset, and progressing playback after reset.
+      const earliestEnd = Number.isInteger(duration) ? Math.max(0, duration - 1) : duration;
+      const remaining = Math.max(0, earliestEnd - previous.time);
       // A jump near the end is insufficient: require at least two seconds of
       // natural progress, enough elapsed time to finish, then an actual reset.
       if (elapsed > 0 && elapsed <= 1 && previous.progress >= Math.min(2, duration / 2) &&

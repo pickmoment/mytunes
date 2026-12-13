@@ -147,7 +147,12 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     if (!this.player || this.loadingVideo || !this.ownsPlayer()) { this.completion.reset(); return; }
     const reportedDuration = this.player.getDuration();
     if (Number.isFinite(reportedDuration) && reportedDuration > 0) {
-      const fullDuration = Math.max(this.fullDuration, reportedDuration);
+      // Before playback and during replay YouTube can round the duration,
+      // e.g. 80 instead of the content's 79.101. Prefer the precise timeline
+      // in either order; keeping the largest value makes its end unreachable.
+      const roundedReport = Number.isInteger(reportedDuration) && Math.abs(this.fullDuration - reportedDuration) < 1;
+      const preciseReport = Number.isInteger(this.fullDuration) && Math.abs(this.fullDuration - reportedDuration) < 1;
+      const fullDuration = preciseReport ? reportedDuration : roundedReport ? this.fullDuration : Math.max(this.fullDuration, reportedDuration);
       this.fullDuration = fullDuration;
       if (this.start >= fullDuration) {
         this.invalidRange = true;
@@ -155,9 +160,9 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
         return;
       }
       const duration = Math.min(this.stop ?? fullDuration, fullDuration) - this.start;
-      // Ads and source changes can briefly expose a shorter duration. Do not
-      // replace a confirmed content timeline with those transient values.
-      if (!this.durationConfirmed || duration > this.length) {
+      // Keep the content timeline through shorter ad metadata, allowing only
+      // the subsecond precision correction above to shorten a confirmed value.
+      if (!this.durationConfirmed || duration !== this.length) {
         this.durationConfirmed = true;
         this.length = duration;
         this.emit("durationchange");
@@ -172,7 +177,9 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     }
     if (this.endEmitted) return;
     const playing = this.state === 1 && this.wantsPlay;
-    if (this.stop === undefined && this.start === 0 && this.wantsPlay && reportedDuration === this.length) {
+    const matchingDuration = reportedDuration === this.fullDuration ||
+      (Number.isInteger(reportedDuration) && Math.abs(this.fullDuration - reportedDuration) < 1);
+    if (this.stop === undefined && this.start === 0 && this.wantsPlay && matchingDuration) {
       if (this.completion.observe(absoluteTime, this.length, this.rate, this.player.getPlayerState())) {
         this.finish();
         return;
@@ -231,9 +238,13 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
       if (!Number.isFinite(time) || this.length <= 0) return;
       const end = this.start + this.length;
       const atEnd = time! >= end - 0.5 && time! <= end + 1;
-      const resetAfterEnd = time! < 0.75 && this.time >= this.length - 0.5 &&
-        this.player?.getPlayerState() === 0;
-      if (!atEnd && !resetAfterEnd) return;
+      const terminal = this.player?.getPlayerState() === 0;
+      const rounded = Number.isInteger(this.fullDuration);
+      // A rounded duration must not reject the real terminal ENDED event.
+      // Require the live terminal state for this additional subsecond margin.
+      const atRoundedEnd = rounded && terminal && time! >= end - 1 && time! <= end + 1;
+      const resetAfterEnd = terminal && time! < 0.75 && this.time >= this.length - (rounded ? 1 : 0.5);
+      if (!atEnd && !atRoundedEnd && !resetAfterEnd) return;
     }
     this.state = state;
     this.poll();

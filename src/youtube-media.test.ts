@@ -119,6 +119,66 @@ function fullVideo(duration = 76) {
 }
 
 describe("YouTube confirmed completion", () => {
+  it("accepts a terminal ENDED signal when YouTube only reports a rounded integer duration", () => {
+    const { media, api, at, ended } = fullVideo(80);
+    api.getPlayerState = () => 0;
+    at(79.101); media.changeState(0);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(media.ended).toBe(true);
+  });
+
+  it("does not broaden stale end signals near a rounded end while the iframe is still playing", () => {
+    const { media, at, ended } = fullVideo(80);
+    at(79.101); media.changeState(0);
+    expect(ended).not.toHaveBeenCalled();
+    expect(media.ended).toBe(false);
+  });
+
+  it("does not finish when a precise duration correction puts the clock at the end", () => {
+    const { media, api, at, ended } = fullVideo(80);
+    api.getDuration = () => 79.101;
+    at(79.101); media.poll();
+    expect(media.duration).toBe(79.101);
+    expect(ended).not.toHaveBeenCalled();
+    expect(media.ended).toBe(false);
+    media.changeState(0);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it.each([79, 80])("replaces rounded preload metadata %s with the precise content duration and keeps it across a Shorts replay", rounded => {
+    let clock = 0;
+    const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const { api, at } = setup();
+      let state = 3, duration = rounded;
+      at(0);
+      api.getDuration = () => duration;
+      api.getPlayerState = () => state;
+      const media = new YouTubeMedia("reported-short");
+      const ended = vi.fn();
+      media.addEventListener("ended", ended);
+      media.attach(api);
+      expect(media.duration).toBe(rounded);
+      duration = 79.101; state = 1;
+      media.changeState(1);
+      expect(media.duration).toBe(79.101);
+      const sample = (time: number, nextState = 1) => {
+        clock += 250; at(time); state = nextState; media.changeState(nextState);
+      };
+      for (let time = 76; time <= 79; time += 0.25) sample(time);
+      expect(ended).not.toHaveBeenCalled();
+      duration = rounded;
+      sample(0, 3);
+      expect(media.duration).toBe(79.101);
+      expect(ended).not.toHaveBeenCalled();
+      duration = 79.101;
+      sample(0.1);
+      expect(ended).not.toHaveBeenCalled();
+      sample(0.35);
+      expect(ended).toHaveBeenCalledOnce();
+    } finally { timer.mockRestore(); }
+  });
+
   it("confirms the reported Shorts buffering/replay sequence without an ENDED callback exactly once", () => {
     let clock = 0;
     const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);

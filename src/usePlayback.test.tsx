@@ -505,14 +505,22 @@ it.each([0, 1, 2] as const)("handles a confirmed Shorts automatic replay with re
     tracksRef.current.push(first, second);
     await act(async () => root.render(<Harness />));
     await act(async () => player.startTrack(first.id, [first.id, second.id]));
-    let time = 0, state = 1;
+    let time = 0, state = 3, reportedDuration = 80;
     const api = { ...videoAPI(), getVideoData: () => ({ video_id: "ZsgGhuawWC8" }),
-      getDuration: () => 79.101, getCurrentTime: () => time, getPlayerState: () => state,
+      getDuration: () => reportedDuration, getCurrentTime: () => time, getPlayerState: () => state,
       seekTo: vi.fn((value: number) => { time = value; }) };
     const media = player.youtube!.media;
-    await act(async () => { media.attach(api); media.changeState(1); player.setRepeat(repeat); });
+    await act(async () => {
+      media.attach(api);
+      expect(player.youtube!.media.duration).toBe(80);
+      reportedDuration = 79.101; state = 1;
+      media.changeState(1); player.setRepeat(repeat);
+    });
+    expect(player.duration).toBe(79.101);
     const sample = async (value: number, nextState = 1) => act(async () => {
-      clock += 250; time = value; state = nextState; media.changeState(nextState);
+      clock += 250; time = value; state = nextState;
+      reportedDuration = nextState === 3 ? 80 : 79.101;
+      media.changeState(nextState);
     });
     for (let value = 76; value <= 79; value += 0.25) {
       await sample(value);
@@ -530,6 +538,22 @@ it.each([0, 1, 2] as const)("handles a confirmed Shorts automatic replay with re
       expect(player.currentId).toBe(second.id);
     }
   } finally { timer.mockRestore(); }
+});
+
+it("advances once after the reported Short ends at 79.101 while metadata stays at 80 seconds", async () => {
+  addVideo();
+  await act(async () => player.startTrack("video", ["video", "one", "two"]));
+  let time = 0, state = 1;
+  const api = { ...videoAPI(), getDuration: () => 80, getCurrentTime: () => time, getPlayerState: () => state };
+  const media = player.youtube!.media;
+  await act(async () => { media.attach(api); media.changeState(1); });
+  await act(async () => { time = 79.101; media.poll(); media.changeState(0); });
+  expect(player.currentId).toBe("video");
+  await act(async () => { state = 0; media.changeState(0); });
+  expect(player.currentId).toBe("one");
+  await act(async () => { media.changeState(0); media.changeState(1); });
+  expect(player.currentId).toBe("one");
+  expect(play).toHaveBeenCalledOnce();
 });
 
 it("keeps an A–B video loop instead of advancing on confirmed full-video completion", async () => {
