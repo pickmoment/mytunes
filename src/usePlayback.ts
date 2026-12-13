@@ -13,6 +13,7 @@ import { useSleepTimer } from "./useSleepTimer";
 import { useSegmentLoop } from "./useSegmentLoop";
 import { normalizeDropboxUrl } from "./dropbox";
 import { LocalFileAccessError, requestLinkedAudioAccess } from "./local-files";
+import { useMediaSession } from "./useMediaSession";
 
 interface PlaybackOptions {
   ready?: boolean;
@@ -432,6 +433,20 @@ export function usePlayback({
     onSeeked: () => { if (!youtubeRef.current) mediaEvents.onSeeked(); },
     onLoadedMetadata: () => { if (!youtubeRef.current) mediaEvents.onLoadedMetadata(); },
   };
+  useMediaSession({
+    track: tracksRef.current.find(track => track.id === currentId),
+    playing,
+    getMedia: getMediaElement,
+    play: () => { if (getMedia()?.paused) togglePlayback(); },
+    pause: () => getMedia()?.pause(),
+    previous: () => {
+      if ((getMedia()?.currentTime ?? 0) > 3) seekTo(0);
+      else next(-1);
+    },
+    next: () => next(1),
+    seekBy,
+    seekTo,
+  });
   return {
     getSavedPositionCount,
     clearPlaybackPositions,

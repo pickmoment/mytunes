@@ -140,6 +140,40 @@ afterEach(async () => {
 });
 
 describe("playback controller", () => {
+  it("connects notification controls to the current queue with idempotent play and pause", async () => {
+    const handlers = new Map<MediaSessionAction, MediaSessionActionHandler>();
+    vi.stubGlobal("navigator", { mediaSession: {
+      setActionHandler: (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+        if (handler) handlers.set(action, handler);
+        else handlers.delete(action);
+      },
+    } });
+    await act(async () => player.startTrack("one", ["one", "two"]));
+    await act(async () => handlers.get("nexttrack")!({ action: "nexttrack" }));
+    expect(player.currentId).toBe("two");
+    await act(async () => handlers.get("previoustrack")!({ action: "previoustrack" }));
+    expect(player.currentId).toBe("one");
+    const audio = player.audioRef.current!;
+    audio.currentTime = 6;
+    await act(async () => handlers.get("previoustrack")!({ action: "previoustrack" }));
+    expect(audio.currentTime).toBe(0);
+    expect(player.currentId).toBe("one");
+    await act(async () => {
+      handlers.get("pause")!({ action: "pause" });
+      handlers.get("pause")!({ action: "pause" });
+    });
+    expect(paused).toBe(true);
+    const playCalls = play.mock.calls.length;
+    await act(async () => {
+      handlers.get("play")!({ action: "play" });
+      handlers.get("play")!({ action: "play" });
+    });
+    expect(paused).toBe(false);
+    expect(play).toHaveBeenCalledTimes(playCalls + 1);
+    await act(async () => handlers.get("seekto")!({ action: "seekto", seekTime: 999 }));
+    expect(audio.currentTime).toBe(12);
+  });
+
   it("discards file reads after the player is unmounted", async () => {
     let resolveBlob!: (blob: Blob) => void;
     vi.mocked(storage.blob).mockImplementationOnce(
