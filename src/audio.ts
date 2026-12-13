@@ -9,6 +9,7 @@ import { captureTrackInfo } from "./track-info";
 import { storage } from "./storage";
 import { AppError } from "./app-errors";
 import { normalizeDropboxUrl } from "./dropbox";
+import { repairTagEncoding } from "./tag-encoding";
 
 export async function resolveAudioBlob(track: Track): Promise<Blob | undefined> {
   if (track.source === "youtube") return undefined;
@@ -97,7 +98,7 @@ export async function readTrack(
 }
 export async function readInitialTrackInfo(track: Track) {
   if (track.source !== "url" && track.initialInfo && track.initialInfo.analysis !== "pending")
-    return track.initialInfo;
+    return repairTagEncoding(track.initialInfo);
   const blob = track.source === "url" && track.url
     ? await fetchAudio(track.url, true)
     : await resolveAudioBlob(track);

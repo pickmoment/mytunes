@@ -85,6 +85,15 @@ it("refreshes all Dropbox metadata from the source even when initial values were
   expect(existing.artwork).toBe("old-cover");
 });
 
+it("repairs cached original Korean tags on reset without altering the saved track or user edits", async () => {
+  const initialInfo = { title: "ÇÑ±Û", artist: "ÇÑ±Û", album: "", genre: "", analysis: "done" as const };
+  const existing: Track = { id: "legacy", title: "직접 수정한 제목", artist: "Artist", album: "", genre: "", source: "local", duration: 1, format: "MP3", size: 0, favorite: true, addedAt: 1, analysis: "done", initialInfo };
+  expect(await readInitialTrackInfo(existing)).toMatchObject({ title: "한글", artist: "한글" });
+  expect(parseBlob).not.toHaveBeenCalled();
+  expect(existing.title).toBe("직접 수정한 제목");
+  expect(initialInfo.title).toBe("ÇÑ±Û");
+});
+
 describe("bounded audio analysis", () => {
   function decoder() {
     const context = { decodeAudioData: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
