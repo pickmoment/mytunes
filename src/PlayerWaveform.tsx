@@ -9,14 +9,15 @@ import { drawRain } from "./rain";
 import { drawJellyEqualizer } from "./jelly-equalizer";
 import { drawNeko } from "./neko";
 import { drawSnail } from "./snail";
+import { drawSketchSnail } from "./sketch-snail";
 import { drawGrooveRibbon } from "./groove-ribbon";
 import { drawRhythmDots } from "./rhythm-dots";
 import { isLightTheme, parseTheme } from "./theme";
 
-const modes = ["fireworks", "fountain", "rain", "jelly", "neko", "snail", "ribbon", "dots", "off"] as const;
+const modes = ["fireworks", "fountain", "rain", "jelly", "neko", "snail", "sketch-snail", "ribbon", "dots", "off"] as const;
 type Mode = (typeof modes)[number];
-const modeNames = { fireworks: "불꽃", fountain: "분수", rain: "빗방울", jelly: "젤리 이퀄라이저", neko: "네코", snail: "달팽이", ribbon: "그루브 리본", dots: "리듬 도트", off: "꺼짐" };
-const renderers = { fireworks: drawFireworks, fountain: drawFountain, rain: drawRain, jelly: drawJellyEqualizer, neko: drawNeko, snail: drawSnail, ribbon: drawGrooveRibbon, dots: drawRhythmDots };
+const modeNames = { fireworks: "불꽃", fountain: "분수", rain: "빗방울", jelly: "젤리 이퀄라이저", neko: "네코", snail: "달팽이", "sketch-snail": "낙서 달팽이", ribbon: "그루브 리본", dots: "리듬 도트", off: "꺼짐" };
+const renderers = { fireworks: drawFireworks, fountain: drawFountain, rain: drawRain, jelly: drawJellyEqualizer, neko: drawNeko, snail: drawSnail, "sketch-snail": drawSketchSnail, ribbon: drawGrooveRibbon, dots: drawRhythmDots };
 const MODE_KEY = "mytunes-visualization-mode";
 
 type Waveform = Groove & { stereo?: [Groove, Groove] };
