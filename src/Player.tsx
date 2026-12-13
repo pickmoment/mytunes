@@ -247,11 +247,11 @@ export default function Player({
               markers={trackMarkers(current)}
               getPosition={() => getMediaElement()?.currentTime ?? 0}
             />
-            {libraryActions && <MarkerControls key={current?.id ?? "none"} track={current} position={position}
+            {libraryActions && <MarkerControls key={`markers:${current?.id ?? "none"}`} track={current} position={position}
               getPosition={() => getMediaElement()?.dataset.trackId === current?.id ? getMediaElement()?.currentTime ?? null : null}
               onSeek={playback.seekToMarker} onMove={playback.moveToMarker}
               onAdd={onAddMarker} onDelete={onDeleteMarker} onRename={onRenameMarker} />}
-            <PlaybackPosition key={current?.id ?? "none"} position={position} duration={duration} disabled={!current}
+            <PlaybackPosition key={`position:${current?.id ?? "none"}`} position={position} duration={duration} disabled={!current}
               getPosition={() => getMediaElement()?.currentTime ?? 0} onSeek={seekTo} />
             <input
               aria-label="재생 위치"
