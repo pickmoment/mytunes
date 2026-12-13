@@ -25,6 +25,7 @@ import { Cover, IconButton } from "./ui";
 import { formatTime } from "./library";
 import LyricsIcon from "./LyricsIcon";
 import PlaybackSpeed from "./PlaybackSpeed";
+import PlaybackPosition from "./PlaybackPosition";
 import MarkerControls from "./MarkerControls";
 import { trackMarkers } from "./markers";
 import PlayerWaveform from "./PlayerWaveform";
@@ -250,7 +251,8 @@ export default function Player({
               getPosition={() => getMediaElement()?.dataset.trackId === current?.id ? getMediaElement()?.currentTime ?? null : null}
               onSeek={playback.seekToMarker} onMove={playback.moveToMarker}
               onAdd={onAddMarker} onDelete={onDeleteMarker} onRename={onRenameMarker} />}
-            <span>{formatTime(position)}</span>
+            <PlaybackPosition key={current?.id ?? "none"} position={position} duration={duration} disabled={!current}
+              getPosition={() => getMediaElement()?.currentTime ?? 0} onSeek={seekTo} />
             <input
               aria-label="재생 위치"
               title="←/→ · 5초 이동"
