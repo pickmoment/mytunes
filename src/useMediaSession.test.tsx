@@ -22,7 +22,6 @@ let session: {
 };
 let actions: { play: ReturnType<typeof vi.fn<() => void>>; pause: ReturnType<typeof vi.fn<() => void>>;
   previous: ReturnType<typeof vi.fn<() => void>>; next: ReturnType<typeof vi.fn<() => void>>;
-  seekBy: ReturnType<typeof vi.fn<(seconds: number) => void>>;
   seekTo: ReturnType<typeof vi.fn<(seconds: number) => void>> };
 const getMedia = () => media;
 function Harness() {
@@ -43,7 +42,7 @@ beforeEach(() => {
     setPositionState: vi.fn(),
   };
   vi.stubGlobal("navigator", { mediaSession: session });
-  actions = { play: vi.fn(), pause: vi.fn(), previous: vi.fn(), next: vi.fn(), seekBy: vi.fn(), seekTo: vi.fn() };
+  actions = { play: vi.fn(), pause: vi.fn(), previous: vi.fn(), next: vi.fn(), seekTo: vi.fn() };
   track = song;
   playing = true;
   media = Object.assign(new EventTarget(), {
@@ -144,14 +143,46 @@ it("routes system controls through the latest playback callbacks and validates s
   expect(actions.pause).toHaveBeenCalledOnce();
   expect(actions.previous).toHaveBeenCalledOnce();
   expect(next).toHaveBeenCalledOnce();
-  handlers.get("seekbackward")!({ action: "seekbackward" });
-  handlers.get("seekforward")!({ action: "seekforward", seekOffset: 30 });
-  handlers.get("seekforward")!({ action: "seekforward", seekOffset: NaN });
-  expect(actions.seekBy.mock.calls).toEqual([[-10], [30], [10]]);
+  expect(handlers.has("seekbackward")).toBe(false);
+  expect(handlers.has("seekforward")).toBe(false);
   handlers.get("seekto")!({ action: "seekto", seekTime: 42 });
   handlers.get("seekto")!({ action: "seekto", seekTime: NaN });
   handlers.get("seekto")!({ action: "seekto" });
   expect(actions.seekTo).toHaveBeenCalledExactlyOnceWith(42);
+});
+
+it("lets Chrome use the native audio clock without overriding it on every time update", async () => {
+  const audio = document.createElement("audio");
+  audio.dataset.trackId = "one";
+  Object.defineProperties(audio, {
+    duration: { value: 100, configurable: true },
+    paused: { value: false, configurable: true },
+  });
+  audio.currentTime = 12;
+  media = audio;
+  await render();
+  expect(session.setPositionState).toHaveBeenLastCalledWith();
+  session.setPositionState.mockClear();
+  audio.currentTime = 25;
+  audio.dispatchEvent(new Event("timeupdate"));
+  audio.currentTime = 38;
+  audio.dispatchEvent(new Event("timeupdate"));
+  expect(session.setPositionState).not.toHaveBeenCalled();
+  expect(session.playbackState).toBe("playing");
+});
+
+it("restores previous/next actions when a video starts and keeps the relative video position", async () => {
+  track = { ...song, id: "video", source: "youtube" };
+  media = new YouTubeMedia("video", 60, 90);
+  media.currentTime = 7;
+  await render();
+  handlers.clear();
+  media.dispatchEvent(new Event("playing"));
+  expect(handlers.has("previoustrack")).toBe(true);
+  expect(handlers.has("nexttrack")).toBe(true);
+  expect(handlers.has("seekbackward")).toBe(false);
+  expect(handlers.has("seekforward")).toBe(false);
+  expect(session.setPositionState).toHaveBeenLastCalledWith({ duration: 30, playbackRate: 1, position: 7 });
 });
 
 it("updates position and speed from media events, clamps position and clears invalid durations", async () => {

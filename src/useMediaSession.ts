@@ -12,7 +12,6 @@ interface MediaSessionOptions {
   pause: () => void;
   previous: () => void;
   next: () => void;
-  seekBy: (seconds: number) => void;
   seekTo: (seconds: number) => void;
 }
 
@@ -30,39 +29,48 @@ export function useMediaSession(options: MediaSessionOptions) {
   const active = !!track;
   const refresh = useRef<(() => void) | undefined>(undefined);
   const metadataKey = useRef<string | undefined>(undefined);
+  const registerActions = useRef<(() => void) | undefined>(undefined);
+  const positionMode = useRef<"native" | "custom" | undefined>(undefined);
 
   useEffect(() => {
     if (!session || !active) return;
-    const offset = (details: MediaSessionActionDetails) =>
-      Number.isFinite(details.seekOffset) && details.seekOffset! > 0 ? details.seekOffset! : 10;
     const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
       play: () => latest.current.play(),
       pause: () => latest.current.pause(),
       previoustrack: () => latest.current.previous(),
       nexttrack: () => latest.current.next(),
-      seekbackward: details => latest.current.seekBy(-offset(details)),
-      seekforward: details => latest.current.seekBy(offset(details)),
       seekto: details => {
         if (details.seekTime !== undefined && Number.isFinite(details.seekTime))
           latest.current.seekTo(details.seekTime);
       },
     };
     const actions = Object.keys(handlers) as MediaSessionAction[];
-    actions.forEach(action => optionalUpdate(() => session.setActionHandler(action, details => {
-      // Media Session callbacks run outside React. Commit the new YouTube
-      // transport now, even when background rendering is being deferred.
-      flushSync(() => handlers[action]!(details));
-      refresh.current?.();
-    })));
+    const register = () => {
+      // Reserve transport buttons for tracks, including video tracks, rather
+      // than advertising competing skip-seconds actions to Android Chrome.
+      for (const action of ["seekbackward", "seekforward"] as const)
+        optionalUpdate(() => session.setActionHandler(action, null));
+      actions.forEach(action => optionalUpdate(() => session.setActionHandler(action, details => {
+        // Media Session callbacks run outside React. Commit the new YouTube
+        // transport now, even when background rendering is being deferred.
+        flushSync(() => handlers[action]!(details));
+        refresh.current?.();
+      })));
+    };
+    registerActions.current = register;
+    register();
     return () => {
+      if (registerActions.current === register) registerActions.current = undefined;
       actions.forEach(action => optionalUpdate(() => session.setActionHandler(action, null)));
     };
-  }, [session, active]);
+  }, [session, active, track?.id, track?.source]);
 
   useEffect(() => {
     if (!session) return;
     const media = getMedia();
-    const update = () => {
+    const update = (event?: Event) => {
+      if (event?.type === "playing" || event?.type === "visibilitychange" || event?.type === "pageshow")
+        registerActions.current?.();
       // Resolve the live transport and track, rather than the last React
       // render: native audio can change while background UI work is deferred.
       const current = latest.current;
@@ -91,12 +99,24 @@ export function useMediaSession(options: MediaSessionOptions) {
       // Publish state and position after metadata: replacing metadata may
       // reset the OS timeline. Media events also run without a React commit.
       optionalUpdate(() => {
-        session.playbackState = !liveTrack ? "none" : matching
+        const state = !liveTrack ? "none" : matching
           ? liveMedia.paused || liveMedia.ended ? "paused" : "playing"
           : current.playing ? "playing" : "paused";
+        if (session.playbackState !== state) session.playbackState = state;
       });
       if (!session.setPositionState) return;
+      const native = typeof HTMLMediaElement !== "undefined" && liveMedia instanceof HTMLMediaElement;
+      if (native) {
+        // Clearing our override lets Chrome track the HTMLMediaElement clock
+        // natively, including while Android throttles the page's JavaScript.
+        if (positionMode.current !== "native") optionalUpdate(() => {
+          session.setPositionState();
+          positionMode.current = "native";
+        });
+        return;
+      }
       optionalUpdate(() => {
+        positionMode.current = "custom";
         const mediaDuration = liveMedia?.duration;
         const duration = mediaDuration && Number.isFinite(mediaDuration) && mediaDuration > 0
           ? mediaDuration : liveTrack?.duration;
@@ -129,6 +149,7 @@ export function useMediaSession(options: MediaSessionOptions) {
   useEffect(() => () => {
     if (!session) return;
     metadataKey.current = undefined;
+    positionMode.current = undefined;
     optionalUpdate(() => { session.metadata = null; });
     optionalUpdate(() => { session.playbackState = "none"; });
     if (session.setPositionState) optionalUpdate(() => session.setPositionState());

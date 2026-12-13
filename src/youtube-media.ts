@@ -48,7 +48,9 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   private pendingLoadSeek = false;
   private pendingLoadRate = false;
   private seeking?: { time: number; at: number };
-  private lastPlaybackSample?: { time: number; at: number; duration: number };
+  private durationConfirmed = false;
+  private fullDuration = 0;
+  private videoId?: string;
   readonly start: number;
   readonly stop?: number;
   errorMessage = "";
@@ -65,7 +67,6 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   // useSyncExternalStore needs the same snapshot until a media event publishes a change.
   get currentTime() { return this.time; }
   set currentTime(value: number) {
-    this.lastPlaybackSample = undefined;
     this.time = Math.max(0, Math.min(value, this.length || Infinity));
     this.endEmitted = false;
     if (this.state === 0) this.state = 2;
@@ -109,12 +110,11 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   }
   pause() {
     this.wantsPlay = false;
-    this.lastPlaybackSample = undefined;
     this.player?.pauseVideo();
   }
   attach(player: YouTubeAPIPlayer, videoId?: string) {
-    this.lastPlaybackSample = undefined;
     this.player = player;
+    this.videoId = videoId || player.getVideoData().video_id;
     this.volume = this.level;
     this.muted = this.silent;
     if (videoId) {
@@ -135,62 +135,61 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     if (this.wantsPlay) player.playVideo();
     else player.pauseVideo();
   }
-  detach() { this.player = undefined; this.loadingVideo = undefined; this.pendingLoadSeek = false; this.pendingLoadRate = false; this.lastPlaybackSample = undefined; }
+  detach() { this.player = undefined; this.loadingVideo = undefined; this.pendingLoadSeek = false; this.pendingLoadRate = false; }
   poll() {
-    if (!this.player || this.loadingVideo) return;
-    const fullDuration = this.player.getDuration();
-    if (Number.isFinite(fullDuration) && fullDuration > 0) {
+    if (!this.player || this.loadingVideo || !this.ownsPlayer()) return;
+    const reportedDuration = this.player.getDuration();
+    if (Number.isFinite(reportedDuration) && reportedDuration > 0) {
+      const fullDuration = Math.max(this.fullDuration, reportedDuration);
+      this.fullDuration = fullDuration;
       if (this.start >= fullDuration) {
         this.invalidRange = true;
         if (!this.errorMessage) this.fail("구간 시작 시간이 영상 길이를 벗어납니다. 구간 시간을 다시 확인해 주세요.");
         return;
       }
       const duration = Math.min(this.stop ?? fullDuration, fullDuration) - this.start;
-      if (duration !== this.length) {
+      // Ads and source changes can briefly expose a shorter duration. Do not
+      // replace a confirmed content timeline with those transient values.
+      if (!this.durationConfirmed || duration > this.length) {
+        this.durationConfirmed = true;
         this.length = duration;
         this.emit("durationchange");
       }
     }
     const absoluteTime = this.player.getCurrentTime();
+    if (!Number.isFinite(absoluteTime) || absoluteTime < 0 ||
+      (this.stop === undefined && this.length > 0 && absoluteTime > this.start + this.length + 1)) return;
     if (this.seeking) {
       if (Math.abs(absoluteTime - this.seeking.time) < 0.75 || Date.now() - this.seeking.at > 4000) this.seeking = undefined;
       else return;
     }
     if (this.endEmitted) return;
-    const previous = this.lastPlaybackSample;
-    const now = Date.now();
     const playing = this.state === 1 && this.wantsPlay;
-    // Some embeds restart near zero without reporting ENDED. Require a
-    // playing sample at the very end of the same, finite video; app seeks
-    // clear this sample and are handled by the pending-seek guard above.
-    if (playing && this.stop === undefined && this.start === 0 && this.length > 0 && previous?.duration === this.length) {
-      const boundaryWindow = Math.min(2, this.length / 4, Math.max(0.75, ((now - previous.at) / 1000 + 0.25) * this.rate));
-      if (previous.time >= this.length - boundaryWindow && absoluteTime <= boundaryWindow && previous.time - absoluteTime > boundaryWindow) {
-        this.finish();
-        return;
-      }
-    }
     if (this.start > 0 && this.state === 1 && absoluteTime < this.start - 0.1) {
       this.currentTime = 0;
       return;
     }
     this.time = Math.max(0, Math.min(absoluteTime - this.start, this.length || Infinity));
-    if (playing) this.lastPlaybackSample = { time: absoluteTime, at: now, duration: this.length };
-    else if (this.state !== 3) this.lastPlaybackSample = undefined;
     this.emit("timeupdate");
-    if (absoluteTime >= this.start + this.length && this.length > 0 && playing) this.finish();
+    // A full video's sampled clock is not an end signal: it can jump during
+    // seeks, ads, buffering and iframe reuse. Only explicit segments use a
+    // clock boundary; full videos wait for a confirmed ENDED event below.
+    if (this.stop !== undefined && absoluteTime >= this.stop && playing) this.finish();
   }
   private finish() {
     if (this.endEmitted) return;
     this.endEmitted = true;
-    this.lastPlaybackSample = undefined;
     this.state = 0;
     this.time = this.length;
     this.player?.pauseVideo();
     this.emit("timeupdate");
     this.emit("ended");
   }
+  private ownsPlayer() {
+    return !this.videoId || this.player?.getVideoData().video_id === this.videoId;
+  }
   changeState(state: number) {
+    if (!this.ownsPlayer()) return;
     if (this.loadingVideo) {
       // Old ENDED/PAUSED messages and metadata can arrive after loadVideoById.
       if (![1, 5].includes(state) || this.player?.getVideoData().video_id !== this.loadingVideo) return;
@@ -212,6 +211,17 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     }
     if (state === 1 && this.seeking?.at === Infinity) this.currentTime = this.time;
     if (state === 1) this.wantsPlay = true;
+    if (state === 0) {
+      const time = this.player?.getCurrentTime();
+      // Ignore late/advertisement ENDED notifications in the middle of the
+      // content. Never advance a full video because its clock merely wrapped.
+      if (!Number.isFinite(time) || this.length <= 0) return;
+      const end = this.start + this.length;
+      const atEnd = time! >= end - 0.5 && time! <= end + 1;
+      const resetAfterEnd = time! < 0.75 && this.time >= this.length - 0.5 &&
+        this.player?.getPlayerState() === 0;
+      if (!atEnd && !resetAfterEnd) return;
+    }
     this.state = state;
     this.poll();
     if (state === 0 && this.seeking) return;

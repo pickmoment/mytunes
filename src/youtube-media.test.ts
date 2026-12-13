@@ -118,38 +118,29 @@ function fullVideo(duration = 76) {
   return { media, api, at, ended };
 }
 
-describe("YouTube automatic replay boundaries", () => {
-  it("ends a full video at its duration even if the iframe never emits ENDED", () => {
+describe("YouTube confirmed completion", () => {
+  it("waits for ENDED even when the sampled clock reaches the duration", () => {
     const { media, at, ended } = fullVideo();
-    at(75.5); media.poll();
+    at(76); media.poll(); media.poll();
     expect(ended).not.toHaveBeenCalled();
-    at(76); media.poll(); media.poll(); media.changeState(0);
+    media.changeState(0); media.changeState(0);
     expect(ended).toHaveBeenCalledOnce();
     expect(media.currentTime).toBe(76);
     expect(media.ended).toBe(true);
   });
 
-  it("detects a near-end to beginning wrap without duplicating completion or accepting automatic replay", () => {
-    const { media, api, at, ended } = fullVideo();
-    const playing = vi.fn();
-    media.addEventListener("playing", playing);
+  it("does not treat a near-end iframe seek or clock wrap as completion", () => {
+    const { media, at, ended } = fullVideo();
     at(75.8); media.poll();
-    at(0.1); media.changeState(1);
-    media.poll(); media.changeState(1); media.changeState(0);
-    expect(ended).toHaveBeenCalledOnce();
-    expect(playing).not.toHaveBeenCalled();
-    expect(api.pauseVideo).toHaveBeenCalled();
-    expect(media.currentTime).toBe(76);
-    expect(media.ended).toBe(true);
+    at(0.1); media.changeState(1); media.poll(); media.changeState(0);
+    expect(ended).not.toHaveBeenCalled();
+    expect(media.currentTime).toBe(0.1);
+    expect(media.ended).toBe(false);
   });
 
-  it("allows explicit replay and distinguishes app seeks from an automatic wrap", async () => {
+  it("allows explicit replay after confirmed completion", async () => {
     const { media, api, at, ended } = fullVideo();
-    at(75.8); media.poll();
-    media.currentTime = 0;
-    media.poll(); media.changeState(1);
-    expect(ended).not.toHaveBeenCalled();
-    at(76); media.poll();
+    at(76); media.changeState(0);
     expect(ended).toHaveBeenCalledOnce();
     await media.play();
     media.changeState(1); media.poll();
@@ -158,29 +149,56 @@ describe("YouTube automatic replay boundaries", () => {
     expect(ended).toHaveBeenCalledOnce();
   });
 
-  it("does not confuse an ordinary backward jump or a paused clock with a completed video", () => {
-    const { media, at, ended } = fullVideo();
-    at(30); media.poll(); at(0.1); media.poll();
-    expect(ended).not.toHaveBeenCalled();
+  it("accepts a real ENDED signal after the iframe resets its clock at completion", () => {
+    const { media, api, at, ended } = fullVideo();
     at(75.8); media.poll();
-    media.pause();
-    at(76); media.poll();
+    api.getPlayerState = () => 0;
+    at(0.1); media.changeState(0);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(media.currentTime).toBe(76);
+  });
+
+  it("ignores nonfinite and out-of-range clock samples instead of publishing the end position", () => {
+    const { media, at, ended } = fullVideo();
+    at(20); media.poll();
+    for (const time of [NaN, Infinity, -1, 500]) { at(time); media.poll(); }
+    expect(media.currentTime).toBe(20);
     expect(ended).not.toHaveBeenCalled();
-    media.changeState(2);
-    at(0.1); media.changeState(1);
+  });
+
+  it("ignores mid-content ENDED signals and temporary duration changes", () => {
+    const { media, api, at, ended } = fullVideo(300);
+    at(80); media.poll();
+    api.getDuration = () => 30;
+    media.poll(); media.changeState(0);
+    expect(media.duration).toBe(300);
+    expect(media.currentTime).toBe(80);
+    expect(media.ended).toBe(false);
     expect(ended).not.toHaveBeenCalled();
-    at(75.8); media.poll(); at(0.1); media.poll();
+    api.getDuration = () => 300;
+    at(300); media.changeState(0);
     expect(ended).toHaveBeenCalledOnce();
   });
 
-  it("ignores wraps while duration is unknown or changes, such as a live stream", () => {
-    const { media, api, at, ended } = fullVideo(0);
-    at(75.8); media.poll(); at(0.1); media.poll();
+  it("ignores clocks and end events from a different video on a reused iframe", () => {
+    const { media, api, at, ended } = fullVideo();
+    api.getVideoData = () => ({video_id: "aqz-KE-bpKQ"});
+    at(76); media.poll(); media.changeState(0);
     expect(ended).not.toHaveBeenCalled();
-    api.getDuration = () => 76;
-    at(75.8); media.poll();
-    api.getDuration = () => 90;
-    at(0.1); media.poll();
+    expect(media.currentTime).toBe(0);
+  });
+
+  it("does not finish a segment at a temporarily shortened video duration", () => {
+    const { media, api, at } = setup();
+    const ended = vi.fn();
+    media.addEventListener("ended", ended);
+    media.changeState(1);
+    api.getDuration = () => 38;
+    at(38); media.poll(); media.changeState(0);
+    expect(media.duration).toBe(15);
     expect(ended).not.toHaveBeenCalled();
+    api.getDuration = () => 300;
+    at(45); media.poll();
+    expect(ended).toHaveBeenCalledOnce();
   });
 });

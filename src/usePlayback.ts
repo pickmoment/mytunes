@@ -452,7 +452,6 @@ export function usePlayback({
       else next(-1);
     },
     next: () => next(1),
-    seekBy,
     seekTo,
   });
   return {
