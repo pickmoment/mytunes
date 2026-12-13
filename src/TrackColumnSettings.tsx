@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { createPortal } from "react-dom";
 import { Columns3 } from "lucide-react";
 import { Dialog } from "./ui";
 import { trackColumns, type useTrackColumns } from "./useTrackColumns";
@@ -14,7 +15,7 @@ export default function TrackColumnSettings({
       aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <Columns3 size={15} aria-hidden="true" />
     </button>
-    {open && <Dialog title="음악 목록 컬럼 설정" close={close}>
+    {open && createPortal(<Dialog title="음악 목록 컬럼 설정" close={close}>
       <p className="dialog-description">목록에 표시할 정보를 선택하세요. 곡 정보와 선택·작업 버튼은 항상 표시됩니다.</p>
       <fieldset className="column-options">
         <legend className="sr-only">표시할 컬럼</legend>
@@ -27,7 +28,7 @@ export default function TrackColumnSettings({
       <button type="button" className="secondary" onClick={resetColumns}>모두 표시</button>
       <p className="dialog-description" role="status">{storageError
         ? "현재 화면에 적용했어요. 설정을 저장할 수 없어요."
-        : "선택은 즉시 적용되고 다음 방문에도 기억합니다. 좁은 화면에서는 목록을 가로로 스크롤하세요."}</p>
-    </Dialog>}
+        : "선택은 즉시 적용되고 다음 방문에도 기억합니다. 좁은 화면에서는 일부 보조 컬럼이 자동으로 숨겨집니다."}</p>
+    </Dialog>, document.body)}
   </>;
 }

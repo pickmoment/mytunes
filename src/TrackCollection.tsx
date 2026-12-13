@@ -17,7 +17,7 @@ import { Cover, IconButton } from "./ui";
 import TrackAnnotations from "./TrackAnnotations";
 import { formatTime, getPlayCount } from "./library";
 import type { Track } from "./types";
-import { trackColumns, type TrackColumnId } from "./useTrackColumns";
+import type { TrackColumnId } from "./useTrackColumns";
 
 function PublishedDate({ timestamp }: { timestamp: number }) {
   const candidate = new Date(timestamp);
@@ -78,13 +78,11 @@ export default function TrackCollection({
   const resultIds = useMemo(() => results.map((track) => track.id), [results]);
   const selectable = !readOnly || !!toggleTrackSelection;
   const visible = (id: TrackColumnId) => !hiddenColumns.includes(id);
-  const tableMinWidth = 360 + (inPlaylist ? 30 : 0) + trackColumns
-    .filter(column => visible(column.id)).reduce((width, column) => width + column.width, 0);
   return layout === "list" ? (
     <div className={readOnly ? "track-table channel-track-table" : "track-table music-track-table"}
       tabIndex={readOnly ? undefined : 0} role={readOnly ? undefined : "region"}
       aria-label={readOnly ? undefined : "음악 목록"}>
-      <table style={readOnly ? undefined : { minWidth: tableMinWidth }}>
+      <table>
         <thead>
           <tr>
             {selectable && <th className="selection-cell">

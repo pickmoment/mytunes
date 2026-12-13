@@ -32,7 +32,7 @@ async function click(element: Element) {
   });
 }
 function checkbox(label: string) {
-  return [...container.querySelectorAll(".column-options label")]
+  return [...document.querySelectorAll(".column-options label")]
     .find(element => element.textContent === label)!.querySelector("input")!;
 }
 beforeEach(() => {
@@ -57,7 +57,7 @@ it("hides headers and matching cells, keeps playback, persists and restores all 
   expect(container.querySelectorAll("thead th")).toHaveLength(3);
   expect(container.querySelectorAll("tbody td")).toHaveLength(3);
   expect(JSON.parse(localStorage.getItem(TRACK_COLUMNS_KEY)!)).toHaveLength(6);
-  await click(container.querySelector('[aria-label="닫기"]')!);
+  await click(document.querySelector('[aria-label="닫기"]')!);
   expect(document.activeElement).toBe(container.querySelector(".column-settings-trigger"));
   await click(container.querySelector('[aria-label="Summer 재생"]')!);
   expect(startTrack).toHaveBeenCalledWith("one", ["one"]);
@@ -65,10 +65,22 @@ it("hides headers and matching cells, keeps playback, persists and restores all 
   await mount();
   expect(container.querySelectorAll("thead th")).toHaveLength(3);
   await click(container.querySelector(".column-settings-trigger")!);
-  await click([...container.querySelectorAll("button")].find(button => button.textContent === "모두 표시")!);
+  await click([...document.querySelectorAll("button")].find(button => button.textContent === "모두 표시")!);
   expect(container.querySelectorAll("thead th")).toHaveLength(9);
   expect(container.querySelectorAll("tbody td")).toHaveLength(9);
   expect(localStorage.getItem(TRACK_COLUMNS_KEY)).toBe("[]");
+});
+
+it("renders the popup outside the collection container and restores focus after Escape", async () => {
+  container.style.containerType = "inline-size";
+  await mount();
+  const trigger = container.querySelector<HTMLButtonElement>(".column-settings-trigger")!;
+  await click(trigger);
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.body.querySelector(':scope > .modal-backdrop [role="dialog"]')).not.toBeNull();
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
 });
 
 it("restores known preferences, synchronizes other tabs and handles clearing storage", async () => {
@@ -101,7 +113,7 @@ it("applies choices even if storage is blocked and reports that they cannot be s
   await click(container.querySelector(".column-settings-trigger")!);
   await click(checkbox("앨범"));
   expect(container.querySelector("tbody .album-cell")).toBeNull();
-  expect(container.querySelector('[role="status"]')?.textContent).toContain("설정을 저장할 수 없어요");
+  expect(document.querySelector('[role="status"]')?.textContent).toContain("설정을 저장할 수 없어요");
 });
 
 it("keeps grid metadata and channel columns independent of music column choices", async () => {

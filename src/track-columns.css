@@ -35,17 +35,15 @@
   cursor: pointer;
 }
 .column-options input { margin: 0; width: 16px; height: 16px; }
-/* Explicit column choices take priority over automatic responsive hiding. */
-.music-track-table :is(.album-cell, .genre-cell, .bpm-cell, .source-cell, .play-count-cell, .time-cell) {
-  display: table-cell;
+.music-track-table {
+  min-width: 0;
+  max-width: 100%;
 }
-.music-track-table th.track-title-cell { width: auto; }
-.music-track-table th.album-cell { width: 160px; }
-.music-track-table th.genre-cell { width: 110px; }
-.music-track-table th.bpm-cell { width: 64px; }
-.music-track-table th.source-cell { width: 74px; }
-.music-track-table th.play-count-cell { width: 70px; }
-.music-track-table th.time-cell { width: 60px; }
+@media (max-width: 640px) {
+  .section-heading { flex-wrap: wrap; gap: 8px; }
+  .section-heading .section-title { flex: 1 1 120px; }
+  .collection-view-controls { margin-left: auto; }
+}
 @media (max-width: 420px) {
   .collection-view-controls { gap: 5px; }
 }
