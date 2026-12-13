@@ -1,3 +1,5 @@
+import { YouTubeCompletion } from "./youtube-completion";
+
 /** The common transport surface used by native audio and the YouTube iframe. */
 export interface PlaybackMedia extends EventTarget {
   readonly dataset: { trackId?: string };
@@ -51,6 +53,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   private durationConfirmed = false;
   private fullDuration = 0;
   private videoId?: string;
+  private readonly completion = new YouTubeCompletion();
   readonly start: number;
   readonly stop?: number;
   errorMessage = "";
@@ -67,6 +70,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   // useSyncExternalStore needs the same snapshot until a media event publishes a change.
   get currentTime() { return this.time; }
   set currentTime(value: number) {
+    this.completion.reset();
     this.time = Math.max(0, Math.min(value, this.length || Infinity));
     this.endEmitted = false;
     if (this.state === 0) this.state = 2;
@@ -92,6 +96,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   }
   get playbackRate() { return this.rate; }
   set playbackRate(value: number) {
+    this.completion.reset();
     this.rate = value;
     // YouTube accepts a discrete set of speeds, which varies by video.
     if (this.player && !this.loadingVideo) {
@@ -109,10 +114,12 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     this.player?.playVideo();
   }
   pause() {
+    this.completion.reset();
     this.wantsPlay = false;
     this.player?.pauseVideo();
   }
   attach(player: YouTubeAPIPlayer, videoId?: string) {
+    this.completion.reset();
     this.player = player;
     this.videoId = videoId || player.getVideoData().video_id;
     this.volume = this.level;
@@ -135,9 +142,9 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     if (this.wantsPlay) player.playVideo();
     else player.pauseVideo();
   }
-  detach() { this.player = undefined; this.loadingVideo = undefined; this.pendingLoadSeek = false; this.pendingLoadRate = false; }
+  detach() { this.completion.reset(); this.player = undefined; this.loadingVideo = undefined; this.pendingLoadSeek = false; this.pendingLoadRate = false; }
   poll() {
-    if (!this.player || this.loadingVideo || !this.ownsPlayer()) return;
+    if (!this.player || this.loadingVideo || !this.ownsPlayer()) { this.completion.reset(); return; }
     const reportedDuration = this.player.getDuration();
     if (Number.isFinite(reportedDuration) && reportedDuration > 0) {
       const fullDuration = Math.max(this.fullDuration, reportedDuration);
@@ -158,26 +165,32 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     }
     const absoluteTime = this.player.getCurrentTime();
     if (!Number.isFinite(absoluteTime) || absoluteTime < 0 ||
-      (this.stop === undefined && this.length > 0 && absoluteTime > this.start + this.length + 1)) return;
+      (this.stop === undefined && this.length > 0 && absoluteTime > this.start + this.length + 1)) { this.completion.reset(); return; }
     if (this.seeking) {
       if (Math.abs(absoluteTime - this.seeking.time) < 0.75 || Date.now() - this.seeking.at > 4000) this.seeking = undefined;
       else return;
     }
     if (this.endEmitted) return;
     const playing = this.state === 1 && this.wantsPlay;
+    if (this.stop === undefined && this.start === 0 && this.wantsPlay && reportedDuration === this.length) {
+      if (this.completion.observe(absoluteTime, this.length, this.rate, this.player.getPlayerState())) {
+        this.finish();
+        return;
+      }
+    } else this.completion.reset();
     if (this.start > 0 && this.state === 1 && absoluteTime < this.start - 0.1) {
       this.currentTime = 0;
       return;
     }
     this.time = Math.max(0, Math.min(absoluteTime - this.start, this.length || Infinity));
     this.emit("timeupdate");
-    // A full video's sampled clock is not an end signal: it can jump during
-    // seeks, ads, buffering and iframe reuse. Only explicit segments use a
-    // clock boundary; full videos wait for a confirmed ENDED event below.
+    // A clock threshold alone never ends a full video. Segments have an
+    // explicit boundary; full videos need ENDED or a confirmed natural replay.
     if (this.stop !== undefined && absoluteTime >= this.stop && playing) this.finish();
   }
   private finish() {
     if (this.endEmitted) return;
+    this.completion.reset();
     this.endEmitted = true;
     this.state = 0;
     this.time = this.length;
@@ -235,10 +248,12 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   }
   changeRate() {
     if (!this.player) return;
+    this.completion.reset();
     this.rate = this.player.getPlaybackRate();
     this.emit("ratechange");
   }
   fail(message: string) {
+    this.completion.reset();
     this.errorMessage = message;
     this.wantsPlay = false;
     this.state = 2;

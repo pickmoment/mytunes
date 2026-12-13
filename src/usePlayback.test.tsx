@@ -496,6 +496,42 @@ it.each([0, 1, 2] as const)("applies repeat mode %s only after a channel video c
   expect(storage.recordPlay).not.toHaveBeenCalled();
 });
 
+it.each([0, 1, 2] as const)("handles a confirmed Shorts automatic replay with repeat mode %s", async repeat => {
+  let clock = 0;
+  const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  try {
+    const first = channelVideoTrack({ id: "ZsgGhuawWC8", title: "Reported short", artist: "Channel", publishedAt: "2026-12-13" });
+    const second = channelVideoTrack({ id: "M7lc1UVf-VE", title: "Next", artist: "Channel", publishedAt: "2026-12-12" });
+    tracksRef.current.push(first, second);
+    await act(async () => root.render(<Harness />));
+    await act(async () => player.startTrack(first.id, [first.id, second.id]));
+    let time = 0, state = 1;
+    const api = { ...videoAPI(), getVideoData: () => ({ video_id: "ZsgGhuawWC8" }),
+      getDuration: () => 79.101, getCurrentTime: () => time, getPlayerState: () => state,
+      seekTo: vi.fn((value: number) => { time = value; }) };
+    const media = player.youtube!.media;
+    await act(async () => { media.attach(api); media.changeState(1); player.setRepeat(repeat); });
+    const sample = async (value: number, nextState = 1) => act(async () => {
+      clock += 250; time = value; state = nextState; media.changeState(nextState);
+    });
+    for (let value = 76; value <= 79; value += 0.25) {
+      await sample(value);
+      expect(player.currentId).toBe(first.id);
+    }
+    await sample(0, 3);
+    await sample(0.1);
+    expect(player.currentId).toBe(first.id);
+    await sample(0.35);
+    expect(player.currentId).toBe(repeat === 2 ? first.id : second.id);
+    expect(player.queue).toEqual([first.id, second.id]);
+    if (repeat === 2) expect(api.seekTo).toHaveBeenLastCalledWith(0, true);
+    else {
+      await sample(0.6);
+      expect(player.currentId).toBe(second.id);
+    }
+  } finally { timer.mockRestore(); }
+});
+
 it("keeps an A–B video loop instead of advancing on confirmed full-video completion", async () => {
   addVideo();
   await act(async () => player.startTrack("video", ["video", "one"]));

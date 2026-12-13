@@ -119,6 +119,46 @@ function fullVideo(duration = 76) {
 }
 
 describe("YouTube confirmed completion", () => {
+  it("confirms the reported Shorts buffering/replay sequence without an ENDED callback exactly once", () => {
+    let clock = 0;
+    const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const { media, api, at, ended } = fullVideo(79.101);
+      let state = 1;
+      api.getPlayerState = () => state;
+      const sample = (time: number, nextState = 1) => {
+        clock += 250; at(time); state = nextState; media.changeState(nextState);
+      };
+      for (let time = 76; time <= 79; time += 0.25) sample(time);
+      expect(ended).not.toHaveBeenCalled();
+      sample(0, 3);
+      sample(0.1);
+      expect(ended).not.toHaveBeenCalled();
+      sample(0.35);
+      expect(ended).toHaveBeenCalledOnce();
+      expect(media.currentTime).toBe(79.101);
+      sample(0.6); media.poll(); media.changeState(0);
+      expect(ended).toHaveBeenCalledOnce();
+      expect(api.pauseVideo).toHaveBeenCalled();
+    } finally { timer.mockRestore(); }
+  });
+
+  it.each(["seek", "pause", "rate", "detach"] as const)("discards natural tail evidence after %s", action => {
+    let clock = 0;
+    const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const { media, api, at, ended } = fullVideo(79.101);
+      const sample = (time: number) => { clock += 250; at(time); media.poll(); };
+      for (let time = 76; time <= 79; time += 0.25) sample(time);
+      if (action === "seek") media.currentTime = 0;
+      if (action === "pause") media.pause();
+      if (action === "rate") media.changeRate();
+      if (action === "detach") { media.detach(); api.getVideoData = () => ({ video_id: "aqz-KE-bpKQ" }); }
+      sample(0); sample(0.1); sample(0.35);
+      expect(ended).not.toHaveBeenCalled();
+    } finally { timer.mockRestore(); }
+  });
+
   it("waits for ENDED even when the sampled clock reaches the duration", () => {
     const { media, at, ended } = fullVideo();
     at(76); media.poll(); media.poll();
