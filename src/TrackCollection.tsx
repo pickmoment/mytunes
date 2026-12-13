@@ -17,6 +17,7 @@ import { Cover, IconButton } from "./ui";
 import TrackAnnotations from "./TrackAnnotations";
 import { formatTime, getPlayCount } from "./library";
 import type { Track } from "./types";
+import { trackColumns, type TrackColumnId } from "./useTrackColumns";
 
 function PublishedDate({ timestamp }: { timestamp: number }) {
   const candidate = new Date(timestamp);
@@ -27,6 +28,7 @@ function PublishedDate({ timestamp }: { timestamp: number }) {
 }
 
 interface TrackCollectionProps {
+  hiddenColumns?: readonly TrackColumnId[];
   layout: "list" | "grid";
   results: Track[];
   currentId?: string;
@@ -48,6 +50,7 @@ interface TrackCollectionProps {
   setEditing?: (track: Track) => void;
 }
 export default function TrackCollection({
+  hiddenColumns = [],
   layout,
   results,
   currentId,
@@ -74,9 +77,14 @@ export default function TrackCollection({
   );
   const resultIds = useMemo(() => results.map((track) => track.id), [results]);
   const selectable = !readOnly || !!toggleTrackSelection;
+  const visible = (id: TrackColumnId) => !hiddenColumns.includes(id);
+  const tableMinWidth = 360 + (inPlaylist ? 30 : 0) + trackColumns
+    .filter(column => visible(column.id)).reduce((width, column) => width + column.width, 0);
   return layout === "list" ? (
-    <div className={readOnly ? "track-table channel-track-table" : "track-table"}>
-      <table>
+    <div className={readOnly ? "track-table channel-track-table" : "track-table music-track-table"}
+      tabIndex={readOnly ? undefined : 0} role={readOnly ? undefined : "region"}
+      aria-label={readOnly ? undefined : "음악 목록"}>
+      <table style={readOnly ? undefined : { minWidth: tableMinWidth }}>
         <thead>
           <tr>
             {selectable && <th className="selection-cell">
@@ -95,17 +103,17 @@ export default function TrackCollection({
             </th>}
 
             <th className="track-title-cell">{readOnly ? "영상 정보" : "곡 정보"}</th>
-            {!readOnly && <th className="album-cell">앨범</th>}
-            {!readOnly && <th className="genre-cell">장르</th>}
-            {!readOnly && <th className="bpm-cell">BPM</th>}
-            <th className="source-cell">소스</th>
-            {!readOnly && <th className="play-count-cell" scope="col">
+            {!readOnly && visible("album") && <th className="album-cell">앨범</th>}
+            {!readOnly && visible("genre") && <th className="genre-cell">장르</th>}
+            {!readOnly && visible("bpm") && <th className="bpm-cell">BPM</th>}
+            {(readOnly || visible("source")) && <th className="source-cell">소스</th>}
+            {!readOnly && visible("plays") && <th className="play-count-cell" scope="col">
               재생횟수
             </th>}
-            <th className="time-cell">
+            {(readOnly || visible("duration")) && <th className="time-cell">
               <span className="sr-only">재생 시간</span>
               <Headphones size={14} />
-            </th>
+            </th>}
             <th>
               <span className="sr-only">작업</span>
             </th>
@@ -170,15 +178,15 @@ export default function TrackCollection({
                   </div>
                 </div>
               </td>
-              {!readOnly && <td className="album-cell"><span className="cell-ellipsis">{t.album || "—"}</span></td>}
-              {!readOnly && <td className="genre-cell">
+              {!readOnly && visible("album") && <td className="album-cell"><span className="cell-ellipsis">{t.album || "—"}</span></td>}
+              {!readOnly && visible("genre") && <td className="genre-cell">
                 {t.genre ? (
                   <span className="genre-tag">{t.genre}</span>
                 ) : (
                   <span className="muted">—</span>
                 )}
               </td>}
-              {!readOnly && <td className="bpm-cell">
+              {!readOnly && visible("bpm") && <td className="bpm-cell">
                 <span
                   className={`bpm-value ${t.bpm ? "" : "muted"}`}
                   title={
@@ -199,7 +207,7 @@ export default function TrackCollection({
                   )}
                 </span>
               </td>}
-              <td className="source-cell">
+              {(readOnly || visible("source")) && <td className="source-cell">
                 <span className="source-badge">
                   {["url", "youtube"].includes(t.source) ? (
                     <Link2 size={12} />
@@ -214,8 +222,8 @@ export default function TrackCollection({
                         : t.format}
                   </span>
                 </span>
-              </td>
-              {!readOnly && <td className="play-count-cell">
+              </td>}
+              {!readOnly && visible("plays") && <td className="play-count-cell">
                 <span
                   className="cell-ellipsis"
                   title={`${getPlayCount(t).toLocaleString("ko-KR")}회 재생`}
@@ -223,9 +231,9 @@ export default function TrackCollection({
                   {getPlayCount(t).toLocaleString("ko-KR")}
                 </span>
               </td>}
-              <td className="time-cell">
+              {(readOnly || visible("duration")) && <td className="time-cell">
                 {t.duration ? formatTime(t.duration) : "—"}
-              </td>
+              </td>}
               <td className="row-actions">
                 {readOnly ? <>{renderReadOnlyAction?.(t)}<a href={t.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={`${t.title} YouTube에서 열기`} title="YouTube에서 열기"><ExternalLink size={16} /></a></> : <>
                 <IconButton

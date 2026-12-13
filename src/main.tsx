@@ -6,6 +6,7 @@ import "./player.css";
 import "./themes.css";
 import "./typography.css";
 import "./playlist-ui.css";
+import "./track-columns.css";
 import "./lyrics.css";
 import "./playback-tools.css";
 import { applyTheme, readTheme } from "./theme";

@@ -34,6 +34,8 @@ import { normalizeTags } from "./tags";
 import { IconButton } from "./ui";
 import Player from "./Player";
 import TrackCollection from "./TrackCollection";
+import TrackColumnSettings from "./TrackColumnSettings";
+import { useTrackColumns } from "./useTrackColumns";
 import QueuePanel from "./QueuePanel";
 import Sidebar from "./Sidebar";
 import { usePlayback } from "./usePlayback";
@@ -87,6 +89,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const libraryView = useLibraryView(tracks, tracksById, playlists);
+  const trackColumnSettings = useTrackColumns();
   const {
     view,
     setView,
@@ -358,23 +361,26 @@ export default function App() {
                   </IconButton>
                 )}
               </div>
-              <div className="view-toggle">
-                <IconButton
-                  label="목록으로 보기"
-                  aria-pressed={layout === "list"}
-                  className={layout === "list" ? "selected" : ""}
-                  onClick={() => setLayout("list")}
-                >
-                  <ListMusic size={17} />
-                </IconButton>
-                <IconButton
-                  label="격자로 보기"
-                  aria-pressed={layout === "grid"}
-                  className={layout === "grid" ? "selected" : ""}
-                  onClick={() => setLayout("grid")}
-                >
-                  <LayoutGrid size={16} />
-                </IconButton>
+              <div className="collection-view-controls">
+                {layout === "list" && <TrackColumnSettings {...trackColumnSettings} />}
+                <div className="view-toggle">
+                  <IconButton
+                    label="목록으로 보기"
+                    aria-pressed={layout === "list"}
+                    className={layout === "list" ? "selected" : ""}
+                    onClick={() => setLayout("list")}
+                  >
+                    <ListMusic size={17} />
+                  </IconButton>
+                  <IconButton
+                    label="격자로 보기"
+                    aria-pressed={layout === "grid"}
+                    className={layout === "grid" ? "selected" : ""}
+                    onClick={() => setLayout("grid")}
+                  >
+                    <LayoutGrid size={16} />
+                  </IconButton>
+                </div>
               </div>
             </div>
             <LibraryToolbar
@@ -538,6 +544,7 @@ export default function App() {
             ) : (
               <TrackCollection
                 layout={layout}
+                hiddenColumns={trackColumnSettings.hiddenColumns}
                 results={results}
                 currentId={currentId}
                 playing={playing}
