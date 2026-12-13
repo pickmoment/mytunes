@@ -24,6 +24,17 @@ it.each(themes)("restores $id before first paint when opening a shared link", th
 
 describe("theme catalog", () => {
   it.each([
+    ["cocoa-blue", "#262422", "#9bb4c0", "dark"],
+    ["porcelain-rose", "#f5f5f7", "#eddfe0", "light"],
+    ["aqua-lemon", "#e9f8f5", "#dfff00", "light"],
+  ])("registers %s with the requested palette and color scheme", (id, background, accent, scheme) => {
+    const theme = themes.find((option) => option.id === id)!;
+    expect(theme).toMatchObject({ background, accent, scheme });
+    expect(parseTheme(id)).toBe(id);
+    expect(isLightTheme(theme.id)).toBe(scheme === "light");
+  });
+
+  it.each([
     ["sand-dollar-cloud-dancer", "#decdbe", "#f0eee9"],
     ["sand-dollar-marsala", "#decdbe", "#955251"],
     ["cloud-dancer-pale-banana", "#f0eee9", "#fae199"],

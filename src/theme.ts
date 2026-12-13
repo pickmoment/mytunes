@@ -99,6 +99,36 @@ export const themes = [
     surface: "#f8f6f2",
     accent: "#7ba0c0",
   },
+  {
+    id: "cocoa-blue",
+    scheme: "dark",
+    name: "코코아 · 블루",
+    english: "Cocoa / Blue",
+    description: "깊은 코코아 바탕에 차분한 더스티 블루",
+    background: "#262422",
+    surface: "#32302d",
+    accent: "#9bb4c0",
+  },
+  {
+    id: "porcelain-rose",
+    scheme: "light",
+    name: "포슬린 · 로즈",
+    english: "Porcelain / Rose",
+    description: "깨끗한 오프화이트 바탕에 은은한 로즈빛",
+    background: "#f5f5f7",
+    surface: "#ffffff",
+    accent: "#eddfe0",
+  },
+  {
+    id: "aqua-lemon",
+    scheme: "light",
+    name: "아쿠아 · 레몬",
+    english: "Aqua / Lemon",
+    description: "톡 터지는 시트러스 옐로와 얼음처럼 시원한 민트",
+    background: "#e9f8f5",
+    surface: "#f8fffc",
+    accent: "#dfff00",
+  },
 ] as const;
 export type ThemeId = (typeof themes)[number]["id"];
 function colorSource(

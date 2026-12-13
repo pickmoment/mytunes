@@ -204,16 +204,102 @@
   --overlay: #2b3c495e;
   --danger: #994436;
 }
+/* Custom pairs preserve the base/accent colors with readable companion tones. */
+:root[data-theme="cocoa-blue"] {
+  color-scheme: dark;
+  --bg: #262422;
+  --sidebar: #1e1c1a;
+  --surface: #32302d;
+  --surface-raised: #3b3835;
+  --surface-inset: #201e1c;
+  --surface-hover: #413e3b;
+  --border: #524d48;
+  --border-strong: #837a71;
+  --text: #faf3f1;
+  --text-secondary: #e4d6d3;
+  --muted: #d4c3c0;
+  --accent: #9bb4c0;
+  --accent-text: #bdd7e3;
+  --accent-ink: #273c46;
+  --accent-hover: #b2c9d3;
+  --accent-soft: #9bb4c024;
+  --accent-border: #9bb4c080;
+  --hero-bg: linear-gradient(115deg, #32302d, #404242);
+  --hero-text: #faf3f1;
+  --hero-muted: #e4d6d3;
+  --sleeve-bg: #9bb4c0;
+  --sleeve-ink: #344c58;
+  --overlay: #191817b8;
+  --danger: #ffc3b3;
+}
+:root[data-theme="porcelain-rose"] {
+  color-scheme: light;
+  --bg: #f5f5f7;
+  --sidebar: #ece9ed;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-inset: #f2edf0;
+  --surface-hover: #eee4e7;
+  --border: #ded3d8;
+  --border-strong: #b299a2;
+  --text: #40343b;
+  --text-secondary: #63515b;
+  --muted: #75616c;
+  --accent: #eddfe0;
+  --accent-text: #805561;
+  --accent-ink: #573b45;
+  --accent-hover: #e4cdd1;
+  --accent-soft: #eddfe080;
+  --accent-border: #b299a2;
+  --hero-bg: linear-gradient(115deg, #f0edf1, #eddfe0);
+  --hero-text: #573b45;
+  --hero-muted: #74555f;
+  --sleeve-bg: #eddfe0;
+  --sleeve-ink: #79515e;
+  --overlay: #40343b66;
+  --danger: #a13f3f;
+}
+:root[data-theme="aqua-lemon"] {
+  color-scheme: light;
+  --bg: #e9f8f5;
+  --sidebar: #d8f0e9;
+  --surface: #f8fffc;
+  --surface-raised: #ffffff;
+  --surface-inset: #e0f3ed;
+  --surface-hover: #d7ede2;
+  --border: #bddbcf;
+  --border-strong: #719b88;
+  --text: #173b2b;
+  --text-secondary: #305741;
+  --muted: #466b55;
+  --accent: #dfff00;
+  --accent-text: #465600;
+  --accent-ink: #263500;
+  --accent-hover: #c8eb00;
+  --accent-soft: #dfff0040;
+  --accent-border: #718a00;
+  --hero-bg: linear-gradient(115deg, #cceee5, #e6f56d);
+  --hero-text: #203d20;
+  --hero-muted: #3d592b;
+  --sleeve-bg: #dfff00;
+  --sleeve-ink: #425800;
+  --overlay: #173b2b66;
+  --danger: #9c4030;
+}
 :root:is(
     [data-theme="sand-dollar-cloud-dancer"],
-    [data-theme="cloud-dancer-pale-banana"]
+    [data-theme="cloud-dancer-pale-banana"],
+    [data-theme="porcelain-rose"],
+    [data-theme="aqua-lemon"]
   )
   :is(.primary, .hero-button, .main-play, .card-play) {
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 :root:is(
     [data-theme="sand-dollar-cloud-dancer"],
-    [data-theme="cloud-dancer-pale-banana"]
+    [data-theme="cloud-dancer-pale-banana"],
+    [data-theme="porcelain-rose"],
+    [data-theme="aqua-lemon"]
   )
   .theme-option.is-selected {
   border-color: var(--accent-border);
