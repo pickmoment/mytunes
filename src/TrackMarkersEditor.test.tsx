@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import TrackMarkersEditor from "./TrackMarkersEditor";
-import type { TrackMarker } from "./types";
+import TrackMarkersEditor, { MarkerTextImportDialog, markerRowsFor } from "./TrackMarkersEditor";
+import type { Track } from "./types";
 import { createYouTubeTrack } from "./youtube";
 let root: Root;
 let container: HTMLDivElement;
-const save = vi.fn(async (_id: string, _markers: TrackMarker[]) => true);
 const seek = vi.fn();
+const notify = vi.fn();
 const track = { ...createYouTubeTrack("M7lc1UVf-VE", "Song"), duration: 60 };
 function button(text: string) { return [...container.querySelectorAll("button")].find(button => button.textContent?.includes(text))!; }
 async function fill(label: string, value: string) {
@@ -18,72 +18,81 @@ async function fill(label: string, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-beforeEach(async () => {
+async function extract(text: string) {
+  if (!container.querySelector("textarea")) await act(async () => button("텍스트에서 마커 가져오기").click());
+  const input = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("마커 추출").click());
+}
+function Editor({ song }: { song: Track }) {
+  const [rows, setRows] = useState(() => markerRowsFor(song));
+  const [open, setOpen] = useState(false);
+  return <>
+    <TrackMarkersEditor track={song} rows={rows} setRows={setRows} onOpenImport={() => setOpen(true)} getPosition={() => 20.125} onSeek={seek} />
+    {open && <MarkerTextImportDialog track={song} rows={rows} setRows={setRows} close={() => setOpen(false)} notify={notify} />}
+  </>;
+}
+function render(song: Track = track) {
+  return act(async () => root.render(<Editor song={song} />));
+}
+function markerNames() {
+  return [...container.querySelectorAll<HTMLInputElement>('input[aria-label$="번 마커 이름"]')].map(input => input.value);
+}
+beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  container = document.createElement("div"); root = createRoot(container);
-  await act(async () => root.render(<TrackMarkersEditor track={track} onSave={save} getPosition={() => 20.125} onSeek={seek} />));
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
-it("stages unnamed markers until explicitly saved, sorts them and allows later removal", async () => {
+it("adds the current position, seeks to it and clears all marker rows", async () => {
+  await render();
   await act(async () => button("현재 위치 추가").click());
   await act(async () => button("마커 추가").click());
   await fill("2번 마커 시간", "0:10.5");
-  expect(save).not.toHaveBeenCalled();
-  await act(async () => button("마커 저장").click());
-  expect(save).toHaveBeenCalledWith(track.id, [expect.objectContaining({ time: 10.5 }), expect.objectContaining({ time: 20.125 })]);
-  expect(save.mock.calls[0][1].every(marker => marker.title === undefined)).toBe(true);
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="1번 마커로 이동"]')!.click());
-  expect(seek).toHaveBeenCalledWith(10.5);
-  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="1번 마커 삭제"]')!.click());
-  await act(async () => button("마커 저장").click());
-  expect(save.mock.calls.at(-1)![1]).toHaveLength(1);
-});
-
-it("rejects duplicate times and retains edits after a failed save so it can be retried", async () => {
-  await act(async () => button("현재 위치 추가").click());
-  await act(async () => button("현재 위치 추가").click());
-  await act(async () => button("마커 저장").click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("같은 시점");
-  expect(save).not.toHaveBeenCalled();
-  await fill("2번 마커 시간", "30");
-  await fill("2번 마커 이름", "Chorus");
-  save.mockResolvedValueOnce(false);
-  await act(async () => button("마커 저장").click());
-  expect(container.querySelector<HTMLInputElement>('[aria-label="2번 마커 이름"]')!.value).toBe("Chorus");
-  await act(async () => button("마커 저장").click());
-  expect(save).toHaveBeenCalledTimes(2);
-  expect(container.textContent).toContain("마커를 저장했어요");
-});
-
-it("opens saved unnamed markers without reporting false changes from sub-millisecond precision", async () => {
-  await act(async () => root.render(<TrackMarkersEditor key="loaded" track={{ ...track, markers: [{ id: "a", time: 0.0009 }, { id: "b", time: 15, title: "Chorus" }] }} onSave={save} />));
-  expect(button("마커 저장").disabled).toBe(true);
-  expect(container.textContent).not.toContain("수정한 마커는");
+  expect(seek).toHaveBeenCalledWith(20.125);
+  await act(async () => button("마커 초기화").click());
+  expect(markerNames()).toEqual([]);
+  expect(button("마커 초기화").disabled).toBe(true);
 });
 
 it("keeps markers beyond an updated duration visible so their times can be repaired", async () => {
-  await act(async () => root.render(<TrackMarkersEditor key="shortened" track={{ ...track, duration: 10, markers: [{ id: "a", time: 15 }] }} onSave={save} />));
-  expect(container.querySelector<HTMLInputElement>('[aria-label="1번 마커 시간"]')!.value).toBe("0:15");
+  await render({ ...track, duration: 10, markers: [{ id: "a", time: 15 }] });
+  expect(container.querySelector<HTMLInputElement>('[aria-label="1번 마커 시간"]')!.value).toBe("00:00:15");
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="1번 마커로 이동"]')!.disabled).toBe(true);
   await fill("1번 마커 시간", "5");
-  await act(async () => button("마커 저장").click());
-  expect(save).toHaveBeenCalledWith(track.id, [expect.objectContaining({ id: "a", time: 5 })]);
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="1번 마커로 이동"]')!.disabled).toBe(false);
 });
 
-it("adds saved segment starts to the marker draft without replacing or duplicating nearby markers", async () => {
-  const song = { ...track, markers: [{ id: "keep", time: 5.02, title: "My marker" }] };
-  await act(async () => root.render(<TrackMarkersEditor key="segment-markers" track={song} onSave={save} />));
+it("imports inline YouTube timestamps into the marker draft while preserving nearby existing markers", async () => {
+  const song = { ...track, duration: 4000, markers: [{ id: "keep", time: 5.02, title: "My marker" }],
+    youtubeSegments: [{ start: 10, end: 12, title: "Saved segment" }] };
+  await render(song);
+  expect(button("마커 초기화").previousElementSibling).toBe(button("텍스트에서 마커 가져오기"));
+  expect(container.querySelector("textarea")).toBeNull();
   await fill("1번 마커 이름", "Edited marker");
-  await act(async () => root.render(<TrackMarkersEditor key="segment-markers" track={{ ...song, youtubeSegments: [
-    { start: 5, end: 10, title: "Already marked" },
-    { start: 20.125, end: 25, title: "Next song" },
-  ] }} onSave={save} />));
-  await act(async () => button("저장된 구간 시작점 가져오기").click());
-  await act(async () => button("저장된 구간 시작점 가져오기").click());
-  expect(save).not.toHaveBeenCalled();
-  await act(async () => button("마커 저장").click());
-  expect(save).toHaveBeenCalledWith(song.id, [
-    { id: "keep", time: 5.02, title: "Edited marker" },
-    { id: expect.any(String), time: 20.125, title: "Next song" },
-  ]);
+  const text = String.raw`팝송[🌴](https://www.youtube.com/s/gaming/emoji/palm.png) [0:01](https://www.youtube.com/watch?v=M7lc1UVf-VE\&t=1s) The Chainsmokers - Closer [0:05](https://www.youtube.com/watch?v=M7lc1UVf-VE\&t=5s) Already marked  케이팝[🌴](https://www.youtube.com/s/gaming/emoji/palm.png) [1:01:26](https://www.youtube.com/watch?v=M7lc1UVf-VE\&t=3686s\&pp=extra) 레드벨벳 - 러시안 룰렛`;
+  await extract(text);
+  expect(notify).toHaveBeenLastCalledWith("마커 2개를 편집 목록에 추가했어요.");
+  expect(container.querySelector("textarea")).toBeNull();
+  expect([...container.querySelectorAll<HTMLInputElement>('input[aria-label$="번 마커 시간"]')].map(input => input.value))
+    .toEqual(["00:00:01", "00:00:05.02", "01:01:26"]);
+  await extract(text);
+  expect(notify).toHaveBeenLastCalledWith("텍스트의 모든 시점에 이미 마커가 있어요.");
+  expect(container.querySelector("textarea")).toBeNull();
+  expect(button("저장된 구간 시작점 가져오기")).toBeUndefined();
+  expect(markerNames()).toEqual(["The Chainsmokers - Closer", "Edited marker", "레드벨벳 - 러시안 룰렛"]);
+});
+
+it("imports plain timestamp lines with an unknown duration and preserves the draft after malformed input", async () => {
+  const song = { ...track, duration: 0 };
+  await render(song);
+  await extract("트랙 목록\r\n00:00:01 - 첫 곡\r\n• 0:30 Last Song (ft. Guest)");
+  await extract("0:10 유효한 시점\n0:75 잘못된 시점");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("2번째 시간");
+  expect(container.querySelector("textarea")?.value).toContain("0:75");
+  expect(markerNames()).toEqual(["첫 곡", "Last Song (ft. Guest)"]);
 });

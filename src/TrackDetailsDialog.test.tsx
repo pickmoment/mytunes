@@ -6,7 +6,7 @@ import TrackDetailsDialog from "./TrackDetailsDialog";
 import { readYouTubeMetadata } from "./youtube";
 import { readInitialTrackInfo } from "./audio";
 import type { InitialTrackInfo, Track } from "./types";
-import type { TrackPatch } from "./track-updates";
+import type { TrackDetailsPatch } from "./track-updates";
 
 vi.mock("./audio", () => ({ readInitialTrackInfo: vi.fn() }));
 vi.mock("./youtube", async (importOriginal) => ({
@@ -25,15 +25,16 @@ const original: InitialTrackInfo = {
 };
 let root: Root;
 let container: HTMLDivElement;
-const onSave = vi.fn(async (_id: string, _patch: TrackPatch) => true);
+const onSave = vi.fn(async (_id: string, _patch: TrackDetailsPatch) => true);
 const close = vi.fn();
 const notify = vi.fn();
 const noop = vi.fn(async () => { });
+const onCreateSegments = vi.fn(async () => true);
 function render(song = track) {
   root.render(<TrackDetailsDialog key={song.id} track={song} tagSuggestions={[]}
     lyricsLoading={false} historySaving={false} close={close} notify={notify}
     onSave={onSave} onCheckLyrics={noop} onResetPlayCount={noop}
-    onAddToPlaylist={noop} onRemove={noop} />);
+    onAddToPlaylist={noop} onRemove={noop} onCreateSegments={onCreateSegments} />);
 }
 function resetButton() {
   return [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "초기화")!;
@@ -137,21 +138,93 @@ it("leaves the draft unchanged if video metadata fetching fails", async () => {
   expect(onSave).not.toHaveBeenCalled();
 });
 
-it("keeps marker edits through a metadata reset and saves markers separately from song metadata", async () => {
-  const onSaveMarkers = vi.fn(async () => true);
-  await act(async () => root.render(<TrackDetailsDialog track={track} tagSuggestions={[]} lyricsLoading={false} historySaving={false} close={close} notify={notify} onSave={onSave} onCheckLyrics={noop} onResetPlayCount={noop} onAddToPlaylist={noop} onRemove={noop} onSaveMarkers={onSaveMarkers} />));
-  const button = (text: string) => [...container.querySelectorAll("button")].find(button => button.textContent?.trim() === text)!;
-  await act(async () => button("마커 추가").click());
+
+function button(label: string) {
+  return [...container.querySelectorAll("button")].find(button => button.textContent?.trim() === label)!;
+}
+async function editMarker(label: string, value: string) {
   await act(async () => {
-    const input = container.querySelector<HTMLInputElement>('[aria-label="1번 마커 시간"]')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "5");
+    const input = container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+}
+async function submit() {
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+}
+
+it("saves metadata, imported markers and segments made from those unsaved markers in one submission", async () => {
+  await act(async () => render(video));
+  container.querySelector<HTMLInputElement>('[name="title"]')!.value = "New mix";
+  const openImport = button("텍스트에서 마커 가져오기");
+  await act(async () => openImport.click());
+  expect(container.querySelector('.track-details')?.closest('.modal-backdrop')?.getAttribute('aria-hidden')).toBe('true');
+  await act(async () => {
+    const input = container.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "0:01 First\n0:05 Second");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("마커 추출").click());
+  expect(container.querySelector("textarea")).toBeNull();
+  expect(document.activeElement).toBe(openImport);
+  await act(async () => button("마커에서 구간 가져오기").click());
+  expect(onSave).not.toHaveBeenCalled();
+  expect(container.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+  await submit();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(video.id, expect.objectContaining({
+    title: "New mix",
+    markers: [{ id: expect.any(String), time: 1, title: "First" }, { id: expect.any(String), time: 5, title: "Second" }],
+    youtubeSegments: [{ start: 1, end: 5, title: "First" }, { start: 5, end: 12, title: "Second" }],
+  }));
+  expect(onCreateSegments).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("dismisses only the marker import dialog when Escape is pressed", async () => {
+  await act(async () => render());
+  await act(async () => button("텍스트에서 마커 가져오기").click());
+  expect(document.activeElement).toBe(container.querySelector("textarea"));
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(container.querySelector("textarea")).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it("keeps marker edits during metadata reset and retains the whole draft if saving fails", async () => {
+  await act(async () => render());
+  await act(async () => button("마커 추가").click());
+  await editMarker("1번 마커 시간", "5");
   await act(async () => resetButton().click());
   expect(container.querySelector<HTMLInputElement>('[aria-label="1번 마커 시간"]')!.value).toBe("5");
-  expect(onSaveMarkers).not.toHaveBeenCalled();
-  await act(async () => button("마커 저장").click());
-  expect(onSaveMarkers).toHaveBeenCalledWith(track.id, [expect.objectContaining({ time: 5 })]);
+  onSave.mockResolvedValueOnce(false);
+  await submit();
+  expect(close).not.toHaveBeenCalled();
+  expect(container.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("Original");
+  await submit();
+  expect(onSave).toHaveBeenLastCalledWith(track.id, expect.objectContaining({
+    title: "Original", markers: [expect.objectContaining({ time: 5 })],
+  }));
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("validates invalid marker drafts before writing anything", async () => {
+  await act(async () => render());
+  await act(async () => button("마커 추가").click());
+  await submit();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("1번 마커 시간");
   expect(onSave).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
+});
+
+it("stages both bulk resets until the single save", async () => {
+  await act(async () => render({
+    ...video, markers: [{ id: "old", time: 3 }], youtubeSegments: [{ title: "Old", start: 2, end: 4 }],
+  }));
+  await act(async () => button("마커 초기화").click());
+  await act(async () => button("구간 정보 초기화").click());
+  expect(container.querySelector('[aria-label="1번 마커 시간"]')).toBeNull();
+  expect(container.querySelector('[aria-label="1번 구간 시작"]')).toBeNull();
+  expect(onSave).not.toHaveBeenCalled();
+  await submit();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(video.id, expect.objectContaining({ markers: [], youtubeSegments: [] }));
 });

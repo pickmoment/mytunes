@@ -1,4 +1,4 @@
-import type { Track } from "./types";
+import type { Track, TrackMarker } from "./types";
 
 // History and source data have dedicated operations; metadata updates cannot replace them.
 export type TrackPatch = Partial<
@@ -18,6 +18,8 @@ export type TrackPatch = Partial<
     | "markers"
   >
 >;
+
+export type TrackDetailsPatch = TrackPatch & { markers?: TrackMarker[] };
 
 export type AnalysisResult = Pick<
   Track,

@@ -1,13 +1,12 @@
 import { storageErrorMessage } from "./storage-errors";
 import { MarkerError } from "./markers";
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { ListeningHistory, Track, TrackMarker } from "./types";
-import type { TrackPatch } from "./track-updates";
+import type { ListeningHistory, Track } from "./types";
+import type { TrackDetailsPatch, TrackPatch } from "./track-updates";
 import { storage } from "./storage";
 import { readEmbeddedLyrics, resolveAudioBlob } from "./audio";
 import { LYRICS_VERSION } from "./lyrics";
-import { createYouTubeSegments, validateYouTubeSegments } from "./youtube-segments";
-import type { YouTubeSegment } from "./youtube-segments";
+import { createYouTubeSegments } from "./youtube-segments";
 import { uniqueLinkTracks } from "./link-tracks";
 import { mergePlayCounts } from "./listening-history";
 import { recordUserEdits } from "./user-track-edits";
@@ -141,17 +140,6 @@ export function useLibrary(notify: (message: string) => void) {
     await storage.deleteTracks([...removed]);
     replaceTracks(tracksRef.current.filter(track => !removed.has(track.id)));
   }
-  async function saveYouTubeSegmentPlan(source: Track, segments: YouTubeSegment[]) {
-    try {
-      const latest = tracksRef.current.find(track => track.id === source.id);
-      if (!latest) throw new Error("원본 영상이 라이브러리에 없습니다.");
-      const plan = validateYouTubeSegments(latest, segments, true);
-      return await persistTrack(storage.patchTrack(latest.id, { youtubeSegments: plan }));
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "구간 정보를 저장하지 못했습니다.");
-      return false;
-    }
-  }
   async function addYouTubeSegments(source: Track) {
     if (generatingSegments.current) return false;
     generatingSegments.current = true;
@@ -204,17 +192,19 @@ export function useLibrary(notify: (message: string) => void) {
       const track = tracksRef.current.find(track => track.id === id);
       return persistTrack(storage.patchTrack(id, {...patch, ...(track ? {userEdits: recordUserEdits(track, patch)} : {})}));
     },
+    saveTrackDetails: (id: string, patch: TrackDetailsPatch) => {
+      const track = tracksRef.current.find(track => track.id === id);
+      return persistTrack(storage.saveTrackDetails(id, { ...patch, ...(track ? { userEdits: recordUserEdits(track, patch) } : {}) }));
+    },
     toggleFavorite: async (track: Track) => { await persistTrack(storage.toggleFavorite(track.id)); },
     updateTags,
     deleteTrack,
     deleteTracks,
     updateDuration,
-    saveMarkers: (id: string, markers: TrackMarker[]) => persistMarkers(storage.saveMarkers(id, markers)),
     renameMarker: (id: string, markerId: string, title: string) => persistMarkers(storage.renameMarker(id, markerId, title)),
     deleteMarker: (id: string, markerId: string) => persistMarkers(storage.deleteMarker(id, markerId)),
     addMarker: (id: string, time: number) => persistMarkers(storage.addMarker(id, time)),
     addYouTubeSegments,
-    saveYouTubeSegmentPlan,
     setTracksHidden,
     historySaving,
     applyListeningHistory,

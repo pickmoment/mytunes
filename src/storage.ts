@@ -10,9 +10,11 @@ import { changeTags } from "./tags";
 import { enforceRecentLimit } from "./listening-history";
 import { clearInvalidBpm } from "./bpm-policy";
 import { AppError } from "./app-errors";
+import { validateYouTubeSegments } from "./youtube-segments";
 import {
   applyAnalysis,
   type AnalysisResult,
+  type TrackDetailsPatch,
   type TrackPatch,
 } from "./track-updates";
 // Files, metadata and history have different access patterns. Keep large binary data
@@ -455,6 +457,12 @@ export const storage = {
   addTracks: (tracks: Track[]) => retryAfterCompaction(() => addTracks(tracks)),
   patchTrack: (id: string, patch: TrackPatch) =>
     updateTrack(id, (previous) => ({ ...previous, ...patch })),
+  saveTrackDetails: (id: string, patch: TrackDetailsPatch) => updateTrack(id, previous => {
+    const next = { ...previous, ...patch };
+    if (patch.markers !== undefined) next.markers = validateMarkers(next, patch.markers);
+    if (patch.youtubeSegments !== undefined) next.youtubeSegments = validateYouTubeSegments(next, patch.youtubeSegments, true);
+    return next;
+  }),
   saveMarkers: (id: string, markers: TrackMarker[]) =>
     updateTrack(id, previous => ({ ...previous, markers: validateMarkers(previous, markers) })),
   renameMarker: (id: string, markerId: string, title: string) =>

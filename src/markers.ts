@@ -1,5 +1,6 @@
 import { formatTime } from "./library";
 import type { Track, TrackMarker } from "./types";
+import { parseVideoTime } from "./youtube-segments";
 
 export const MAX_MARKERS = 100;
 export const MAX_MARKER_TITLE_LENGTH = 100;
@@ -41,12 +42,30 @@ export function addTrackMarker(track: Track, time: number): TrackMarker[] {
   }]);
 }
 
-export function addSegmentStartMarkers(track: Track, markers: TrackMarker[]): TrackMarker[] {
+export function importMarkerText(track: Pick<Track, "duration">, markers: TrackMarker[], text: string): TrackMarker[] {
+  // Bracketed timestamps can appear anywhere. Bare timestamps begin a line or follow a wide gap.
+  const timestamps = /\[[ \t]*(\d+(?::\d+){1,2}(?:\.\d+)?)[ \t]*\](?:\([^\s)]+\))?|(?:^[ \t]*(?:[-*•][ \t]+)?|(?<![ \t])[ \t]{2,})(\d+(?::\d+){1,2}(?:\.\d+)?)(?=[ \t]+|$)/gm;
+  const matches = [...text.matchAll(timestamps)];
+  if (!matches.length) throw new MarkerError("텍스트에서 분:초 또는 시:분:초 형식의 시간을 찾지 못했어요.");
+  if (matches.length > MAX_MARKERS) throw new MarkerError(`한 번에 마커 ${MAX_MARKERS}개까지 가져올 수 있어요.`);
+
   const combined = [...markers];
-  for (const segment of track.youtubeSegments ?? []) {
-    if (combined.some(marker => Math.abs(marker.time - segment.start) < POSITION_EPSILON)) continue;
-    const title = segment.title.slice(0, MAX_MARKER_TITLE_LENGTH).replace(/[\uD800-\uDBFF]$/, "");
-    combined.push({ id: crypto.randomUUID(), title, time: segment.start });
+  for (const [index, match] of matches.entries()) {
+    const time = parseVideoTime(match[1] ?? match[2]);
+    if (time === undefined || (track.duration > 0 && time > track.duration))
+      throw new MarkerError(`텍스트의 ${index + 1}번째 시간을 곡 길이 안에서 입력해 주세요.`);
+    if (combined.some(marker => Math.abs(marker.time - time) < POSITION_EPSILON)) continue;
+
+    const title = text.slice(match.index + match[0].length, matches[index + 1]?.index).trim()
+      .split(/\r\n?|\n/, 1)[0]
+      // YouTube comments can add an inline category heading followed by a custom emoji.
+      .replace(/(?<![ \t])[ \t]{2,}[^()[\]\r\n]+\[[^\]\r\n]+\]\(https?:\/\/[^\s)]*\/s\/gaming\/emoji\/[^\s)]*\)$/, "")
+      .replace(/\[([^\]\r\n]+)\]\([^\s)]+\)/g, "$1")
+      .replace(/^[-–—|][ \t]+/, "")
+      .trim()
+      .slice(0, MAX_MARKER_TITLE_LENGTH)
+      .replace(/[\uD800-\uDBFF]$/, "");
+    combined.push({ id: crypto.randomUUID(), title, time });
   }
   return validateMarkers(track, combined);
 }

@@ -14,32 +14,6 @@ export function parseVideoTime(value: string): number | undefined {
   return Number.isFinite(seconds) ? seconds : undefined;
 }
 
-export function parseYouTubeSegmentText(text: string): Pick<YouTubeSegment, "title" | "start">[] {
-  // Bracketed timestamps can appear anywhere. Bare timestamps begin a line or follow a wide gap.
-  const timestamps = /\[[ \t]*(\d+(?::\d+){1,2}(?:\.\d+)?)[ \t]*\](?:\([^\s)]+\))?|(?:^[ \t]*(?:[-*•][ \t]+)?|(?<![ \t])[ \t]{2,})(\d+(?::\d+){1,2}(?:\.\d+)?)(?=[ \t]+|$)/gm;
-  const matches = [...text.matchAll(timestamps)];
-  if (!matches.length) throw new Error("텍스트에서 분:초 또는 시:분:초 형식의 시작 시간을 찾지 못했어요.");
-  if (matches.length > MAX_YOUTUBE_SEGMENTS) throw new Error(`한 번에 ${MAX_YOUTUBE_SEGMENTS}개까지 구간을 가져올 수 있어요.`);
-
-  let previousStart = -1;
-  return matches.map((match, index) => {
-    const start = parseVideoTime(match[1] ?? match[2]);
-    if (start === undefined || start <= previousStart)
-      throw new Error(`${index + 1}번 구간의 시작 시간을 확인해 주세요. 시작 시간은 앞 구간보다 늦어야 해요.`);
-    previousStart = start;
-
-    const title = text.slice(match.index + match[0].length, matches[index + 1]?.index).trim()
-      .split(/\r\n?|\n/, 1)[0]
-      // YouTube comments can add an inline category heading followed by a custom emoji.
-      .replace(/(?<![ \t])[ \t]{2,}[^()[\]\r\n]+\[[^\]\r\n]+\]\(https?:\/\/[^\s)]*\/s\/gaming\/emoji\/[^\s)]*\)$/, "")
-      .replace(/\[([^\]\r\n]+)\]\([^\s)]+\)/g, "$1")
-      .replace(/^[-–—|][ \t]+/, "")
-      .trim();
-    if (!title || title.length > 300) throw new Error(`${index + 1}번 구간의 제목을 1~300자로 입력해 주세요.`);
-    return { title, start };
-  });
-}
-
 export function validateYouTubeSegments(source: Track, segments: YouTubeSegment[], allowEmpty = false): YouTubeSegment[] {
   if (source.source !== "youtube" || !youtubeVideoId(source.url || "") || source.youtubeStart !== undefined)
     throw new Error("전체 YouTube 영상에서 구간을 나눠 주세요.");

@@ -650,13 +650,11 @@ export default function App() {
           historySaving={historySaving}
           close={closeEdit}
           notify={notify}
-          onSave={(id, patch) => library.patchTrack(id, patch)}
-          onSaveMarkers={library.saveMarkers}
+          onSave={library.saveTrackDetails}
           getPosition={editing.id === currentId ? () => playback.getMediaElement()?.currentTime ?? null : undefined}
           onSeekMarker={editing.id === currentId ? playback.seekToMarker : undefined}
           onCheckLyrics={loadTrackLyrics}
           onCreateSegments={library.addYouTubeSegments}
-          onSaveSegmentPlan={library.saveYouTubeSegmentPlan}
           onSetHidden={(id, hidden) => library.setTracksHidden([id], hidden)}
           onResetPlayCount={(id) => manageListeningHistory("reset", [id])}
           onAddToPlaylist={(id) => openPlaylistComposer([id])}

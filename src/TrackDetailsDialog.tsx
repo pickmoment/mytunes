@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   ExternalLink,
@@ -11,7 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { InitialTrackInfo, Track } from "./types";
-import type { TrackPatch } from "./track-updates";
+import type { TrackDetailsPatch } from "./track-updates";
 import { readInitialTrackInfo } from "./audio";
 import { readYouTubeMetadata, youtubeVideoId } from "./youtube";
 import type { YouTubeMetadata } from "./youtube";
@@ -21,16 +21,16 @@ import { normalizeTags } from "./tags";
 import { Cover, Dialog } from "./ui";
 import TagInput from "./TagInput";
 import TrackAnnotations from "./TrackAnnotations";
-import TrackMarkersEditor from "./TrackMarkersEditor";
+import TrackMarkersEditor, { MarkerTextImportDialog, markerRowsFor, markersFromRows } from "./TrackMarkersEditor";
+import YouTubeSegmentsEditor, { segmentRowsFor, segmentsFromRows } from "./YouTubeSegmentsEditor";
+import { validateMarkers } from "./markers";
+import { validateYouTubeSegments } from "./youtube-segments";
 
-const YouTubeSegmentsEditor = lazy(() => import("./YouTubeSegmentsEditor"));
 interface TrackDetailsDialogProps {
   inactive?: boolean;
-  onSaveMarkers?: (id: string, markers: import("./types").TrackMarker[]) => Promise<boolean>;
   getPosition?: () => number | null;
   onSeekMarker?: (time: number) => void;
   onCreateSegments?: (track: Track) => Promise<boolean>;
-  onSaveSegmentPlan?: (track: Track, segments: import("./types").YouTubeSegment[]) => Promise<boolean>;
   onSetHidden?: (id: string, hidden: boolean) => Promise<boolean>;
   track: Track;
   tagSuggestions: string[];
@@ -38,7 +38,7 @@ interface TrackDetailsDialogProps {
   historySaving: boolean;
   close: () => void;
   notify: (message: string) => void;
-  onSave: (id: string, patch: TrackPatch) => Promise<boolean>;
+  onSave: (id: string, patch: TrackDetailsPatch) => Promise<boolean>;
   onCheckLyrics: (track: Track) => Promise<void>;
   onResetPlayCount: (id: string) => Promise<void>;
   onAddToPlaylist: (id: string) => void;
@@ -60,13 +60,20 @@ export default function TrackDetailsDialog({
   onAddToPlaylist,
   onRemove,
   onCreateSegments,
-  onSaveSegmentPlan,
   onSetHidden,
-  onSaveMarkers,
   getPosition,
   onSeekMarker,
 }: TrackDetailsDialogProps) {
   const [draft, setDraft] = useState(track);
+  const [initialRows] = useState(() => ({ markers: markerRowsFor(track), segments: segmentRowsFor(track) }));
+  const [markerRows, setMarkerRows] = useState(initialRows.markers);
+  const [markerImportOpen, setMarkerImportOpen] = useState(false);
+  const markerImportTrigger = useRef<HTMLButtonElement>(null);
+  const closeMarkerImport = useCallback(() => setMarkerImportOpen(false), []);
+  const [segmentRows, setSegmentRows] = useState(initialRows.segments);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const pendingSave = useRef(false);
   const [resetting, setResetting] = useState(false);
   const [hiding, setHiding] = useState(false);
   const [youtubeMetadata, setYoutubeMetadata] = useState<YouTubeMetadata>();
@@ -74,25 +81,37 @@ export default function TrackDetailsDialog({
   const [resetInfo, setResetInfo] = useState<InitialTrackInfo | null>(null);
   const [editRevision, setEditRevision] = useState(0);
   const active = useRef(true);
+  const editTrack = resetInfo?.duration === undefined ? track : { ...track, duration: resetInfo.duration };
+  const markerDraft = JSON.stringify(markerRows) !== JSON.stringify(initialRows.markers) ? markersFromRows(markerRows) : undefined;
+  const segmentDraft = JSON.stringify(segmentRows) !== JSON.stringify(initialRows.segments) ? segmentsFromRows(segmentRows) : undefined;
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!markerImportOpen && !inactive && markerImportTrigger.current) {
+      markerImportTrigger.current.focus();
+      markerImportTrigger.current = null;
+    }
+  }, [markerImportOpen, inactive]);
   return (
-    <Dialog title="음악의 디테일" close={close} inactive={inactive} className="track-details">
+    <>
+    <Dialog title="음악의 디테일" close={close} inactive={inactive || markerImportOpen} className="track-details">
       <form
         ref={form}
         onSubmit={async (e) => {
           e.preventDefault();
+          if (pendingSave.current || resetting) return;
+          setSaveError("");
           const data = new FormData(e.currentTarget);
           const bpmString = String(data.get("bpm")).trim();
           const yearString = String(data.get("year")).trim();
           const bpm = bpmString ? Number(bpmString) : undefined;
           const baseline = resetInfo;
           const bpmChanged = bpm !== draft.bpm;
-          const updated: TrackPatch = {
+          const updated: TrackDetailsPatch = {
             ...(baseline
               ? {
                   ...baseline,
@@ -123,9 +142,25 @@ export default function TrackDetailsDialog({
                 }
               : {}),
           };
-          if ((await onSave(draft.id, updated)) && active.current) {
-            close();
-            notify("음악 정보를 저장했어요.");
+          try {
+            const source = { ...track, duration: updated.duration ?? track.duration };
+            if (markerDraft) updated.markers = validateMarkers(source, markerDraft);
+            if (segmentDraft) updated.youtubeSegments = validateYouTubeSegments(source, segmentDraft, true);
+            pendingSave.current = true;
+            setSaving(true);
+            const saved = await onSave(draft.id, updated);
+            if (!active.current) return;
+            if (saved) {
+              close();
+              notify("음악 디테일을 저장했어요.");
+            } else {
+              setSaveError("저장하지 못했어요. 다시 시도해 주세요.");
+            }
+          } catch (error) {
+            if (active.current) setSaveError(error instanceof Error ? error.message : "저장하지 못했어요. 다시 시도해 주세요.");
+          } finally {
+            pendingSave.current = false;
+            if (active.current) setSaving(false);
           }
         }}
       >
@@ -155,7 +190,7 @@ export default function TrackDetailsDialog({
             onCheck={() => void onCheckLyrics(track)}
           />
         </div>
-        <div className="form-grid" key={editRevision}>
+        <fieldset className="form-grid" key={editRevision} disabled={saving}>
           <label className="form-label detail-title">
             곡 제목
             <input
@@ -233,11 +268,11 @@ export default function TrackDetailsDialog({
               maxLength={1000}
             />
           </div>
-        </div>
+        </fieldset>
         <div className="track-quick-actions">
         {draft.source === "youtube" && (
           <>
-            <button type="button" className="secondary" aria-label="YouTube 정보 가져오기" title="제목·아티스트·썸네일 가져오기" disabled={resetting} onClick={async () => {
+            <button type="button" className="secondary" aria-label="YouTube 정보 가져오기" title="제목·아티스트·썸네일 가져오기" disabled={resetting || saving} onClick={async () => {
               const videoId = youtubeVideoId(draft.url || "");
               if (!videoId || resetting) return;
               const titleInput = form.current!.elements.namedItem("title") as HTMLInputElement;
@@ -293,9 +328,11 @@ export default function TrackDetailsDialog({
           </a>
         )}
         </div>
-        {onSaveMarkers && <TrackMarkersEditor track={track} onSave={onSaveMarkers} getPosition={getPosition} onSeek={onSeekMarker} />}
-        {draft.source === "youtube" && draft.youtubeStart === undefined && onCreateSegments && onSaveSegmentPlan && (
-          <Suspense fallback={null}><YouTubeSegmentsEditor track={track} onSavePlan={onSaveSegmentPlan} onCreate={onCreateSegments} /></Suspense>
+        <TrackMarkersEditor track={editTrack} rows={markerRows} setRows={setMarkerRows} disabled={saving} getPosition={getPosition} onSeek={onSeekMarker}
+          onOpenImport={event => { markerImportTrigger.current = event.currentTarget; setMarkerImportOpen(true); }} />
+        {draft.source === "youtube" && draft.youtubeStart === undefined && onCreateSegments && (
+          <YouTubeSegmentsEditor track={editTrack} rows={segmentRows} setRows={setSegmentRows} markerDraft={markerDraft}
+            dirty={Boolean(segmentDraft || markerDraft)} disabled={saving} onCreate={onCreateSegments} />
         )}
         {draft.source === "youtube" && draft.youtubeStart !== undefined && <p className="edit-hint">원본 영상 구간 {formatTime(draft.youtubeStart)} → {formatTime(draft.youtubeEnd ?? 0)}</p>}
         <details className="track-more"><summary><Info size={13} />추가 정보 · 초기화</summary>
@@ -309,7 +346,7 @@ export default function TrackDetailsDialog({
           <button
             type="button"
             className="secondary"
-            disabled={resetting}
+            disabled={resetting || saving}
             onClick={async () => {
               if (resetting) return;
               setResetting(true);
@@ -372,6 +409,7 @@ export default function TrackDetailsDialog({
           <span>재생횟수만 0으로 바꾸며, 최근 재생 기록은 유지해요.</span>
         </div>
         </details>
+        {saveError && <p className="form-error" role="alert">{saveError}</p>}
         <div className="dialog-actions">
           <button
             type="button"
@@ -383,13 +421,16 @@ export default function TrackDetailsDialog({
           </button>
           <button
             className="primary"
-            disabled={resetting}
+            type="submit"
+            disabled={resetting || saving}
           >
-            <Check size={16} />
+            {saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
             저장하기
           </button>
         </div>
       </form>
     </Dialog>
+    {markerImportOpen && !inactive && <MarkerTextImportDialog track={editTrack} rows={markerRows} setRows={setMarkerRows} close={closeMarkerImport} notify={notify} />}
+    </>
   );
 }

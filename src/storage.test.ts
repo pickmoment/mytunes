@@ -31,6 +31,19 @@ beforeEach(async () => {
   storage = (await import("./storage")).storage;
 });
 
+it("commits track details together and leaves them intact if marker or segment validation fails", async () => {
+  const video = { ...song(), source: "youtube" as const, url: "https://youtu.be/M7lc1UVf-VE" };
+  const markers = [{ id: "cue", time: 5, title: "First" }];
+  const youtubeSegments = [{ title: "First", start: 5, end: 20 }];
+  await storage.addTrack(video);
+  await storage.saveTrackDetails(video.id, { title: "Mix", markers, youtubeSegments });
+  await expect(storage.saveTrackDetails(video.id, { title: "Invalid marker", markers: [{ id: "bad", time: 100 }], youtubeSegments: [] })).rejects.toThrow();
+  await expect(storage.saveTrackDetails(video.id, { title: "Invalid segment", markers: [], youtubeSegments: [{ title: "Too long", start: 5, end: 100 }] })).rejects.toThrow();
+  expect((await storage.tracks())[0]).toMatchObject({ title: "Mix", markers, youtubeSegments });
+  await storage.saveTrackDetails(video.id, { markers: [], youtubeSegments: [] });
+  expect((await storage.tracks())[0]).toMatchObject({ title: "Mix", markers: [], youtubeSegments: [] });
+});
+
 describe("track transactions", () => {
   it("retains independent changes when metadata, favorite, lyrics and analysis overlap", async () => {
     await storage.addTrack(song());

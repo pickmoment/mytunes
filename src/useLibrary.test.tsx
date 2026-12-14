@@ -8,7 +8,7 @@ import type { Track } from "./types";
 
 vi.mock("./storage", () => ({
   storage: {
-    patchTrack: vi.fn(), setTracksHidden: vi.fn(), addTracks: vi.fn(), deleteTrack: vi.fn(), deleteTracks: vi.fn(), updateTags: vi.fn(), resetPlayCounts: vi.fn(),
+    patchTrack: vi.fn(), saveTrackDetails: vi.fn(), setTracksHidden: vi.fn(), addTracks: vi.fn(), deleteTrack: vi.fn(), deleteTracks: vi.fn(), updateTags: vi.fn(), resetPlayCounts: vi.fn(),
   }
 }));
 const song: Track = {
@@ -108,14 +108,15 @@ it("keeps the library unchanged when saving video segments fails", async () => {
   expect(library.tracks).toEqual([video]);
 });
 
-it("persists the source segment plan without generating or hiding songs", async () => {
+it("persists track metadata, markers and the source segment plan without generating or hiding songs", async () => {
   const video: Track = {...song, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE", duration: 60};
   await act(async () => library.replaceTracks([video]));
-  vi.mocked(storage.patchTrack).mockImplementation(async (_id, patch) => ({...video, ...patch}));
+  vi.mocked(storage.saveTrackDetails).mockImplementation(async (_id, patch) => ({...video, ...patch}));
   const plan = [{title: "Saved part", start: 0, end: 10}];
-  await act(async () => { expect(await library.saveYouTubeSegmentPlan(video, plan)).toBe(true); });
+  const markers = [{ id: "cue", time: 0, title: "Saved part" }];
+  await act(async () => { expect(await library.saveTrackDetails(video.id, { title: "Edited mix", markers, youtubeSegments: plan })).toBe(true); });
   expect(library.tracks).toHaveLength(1);
-  expect(library.tracks[0]).toMatchObject({youtubeSegments: plan});
+  expect(library.tracks[0]).toMatchObject({ title: "Edited mix", markers, youtubeSegments: plan });
   expect(library.tracks[0].hidden).toBeUndefined();
   expect(storage.addTracks).not.toHaveBeenCalled();
   expect(storage.setTracksHidden).not.toHaveBeenCalled();
