@@ -99,6 +99,26 @@ it("preserves typed input while live track metadata and history update", async (
 });
 
 const video: Track = { ...track, source: "youtube", url: "https://youtu.be/M7lc1UVf-VE" };
+it("copies the source URL from the button next to the original link", async () => {
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Denied"));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  await act(async () => render());
+  expect(button("링크 복사")).toBeUndefined();
+
+  await act(async () => render({ ...video, id: "video", url: `${video.url}?t=5` }));
+  const source = container.querySelector<HTMLAnchorElement>('[aria-label="음악 원본 링크 열기"]')!;
+  const copy = button("링크 복사");
+  expect(copy.nextElementSibling).toBe(source);
+  await act(async () => copy.click());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(`${video.url}?t=5`);
+  expect(source.getAttribute("href")).toBe(`${video.url}?t=5`);
+  expect(notify).toHaveBeenLastCalledWith("원본 링크를 복사했어요.");
+
+  await act(async () => copy.click());
+  expect(notify).toHaveBeenLastCalledWith("원본 링크를 복사하지 못했어요.");
+  expect(onSave).not.toHaveBeenCalled();
+});
+
 function refreshVideo() {
   return [...container.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === "YouTube 정보 가져오기")!;
 }

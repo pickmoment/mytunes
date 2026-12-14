@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, ChevronDown, ExternalLink, KeyRound, LayoutGrid, ListMusic, Menu, Play, Plus, RefreshCw, Search, Settings2, Share2, Shuffle, Trash2, Youtube } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, ChevronDown, Copy, ExternalLink, KeyRound, LayoutGrid, ListMusic, Menu, Play, Plus, RefreshCw, Search, Settings2, Share2, Shuffle, Trash2, Youtube } from "lucide-react";
 import { channelIdentity, channelVideoTrack, loadYouTubeChannels, parseYouTubeChannel, readChannelUploads, saveYouTubeChannels } from "./youtube-channels";
 import type { ChannelVideo, YouTubeChannel } from "./youtube-channels";
 import { loadSavedChannelVideos, saveChannelVideos } from "./saved-channel-videos";
@@ -21,7 +21,7 @@ const channelSortOptions: SortOption[] = [
   { value: "artist", asc: "채널명 가나다순", desc: "채널명 역순" },
 ];
 function readKey() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }
-export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onResultsChange, tracksById, layout, setLayout, currentId, playing, startTrack, playResults, searchRef, fullscreenControl }: {
+export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onResultsChange, tracksById, layout, setLayout, currentId, playing, startTrack, playResults, searchRef, fullscreenControl, notify }: {
   onMenu: () => void;
   menuOpen?: boolean;
   onTracksChange: (tracks: Track[]) => void;
@@ -35,6 +35,7 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
   playResults: (shuffle?: boolean) => void;
   searchRef?: RefObject<HTMLInputElement | null>;
   fullscreenControl?: ReactNode;
+  notify: (message: string) => void;
 }) {
   const [initial] = useState(() => {
     try { return { channels: loadYouTubeChannels(), error: "" }; }
@@ -92,6 +93,15 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
     const timer = setTimeout(() => setNotice(""), 6500);
     return () => clearTimeout(timer);
   }, [notice]);
+  async function copyVideoLink(url?: string) {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      notify("영상 링크를 복사했어요.");
+    } catch {
+      notify("영상 링크를 복사하지 못했어요.");
+    }
+  }
   function persist(next: YouTubeChannel[]) {
     saveYouTubeChannels(next);
     channelsRef.current = next;
@@ -304,7 +314,10 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
     {!results.length && savedOnly ? <div className="empty-state"><Bookmark size={36} /><h3>{query ? "검색한 영상이 없어요" : "저장한 영상이 없어요"}</h3><p>{query ? "검색어를 바꿔 보세요." : "최근 업로드의 북마크 버튼으로 다시 보고 싶은 영상을 저장하세요."}</p></div> :
       !results.length ? <div className="empty-state"><Youtube size={36} /><h3>{channels.length && !selectedChannels.length ? "채널을 선택해 주세요" : query ? "검색한 영상이 없어요" : channels.length ? "아직 표시할 영상이 없어요" : "자주 찾는 채널을 모아 보세요"}</h3><p>{channels.length && !selectedChannels.length ? "채널 버튼을 눌러 하나 이상 선택해 주세요." : query ? "검색어나 채널 선택을 바꿔 보세요." : channels.length ? "공개 업로드가 있는지 확인하거나 새로고침해 주세요." : "채널 주소를 등록하면 최근 업로드가 이곳에 모여요."}</p>{!apiKey && <button className="secondary" onClick={() => setKeyOpen(true)}><KeyRound size={16} />API 키 설정</button>}</div> :
       <TrackCollection readOnly layout={layout} results={results.map(track => tracksById.get(track.id) || track)} currentId={currentId} playing={playing} startTrack={startTrack} selectedTrackIds={selectedIds} allVisibleSelected={allVisibleSelected} toggleTrackSelection={toggleTrackSelection} toggleVisibleSelection={toggleVisibleSelection}
-        renderReadOnlyAction={track => <IconButton label={`${track.title} ${savedIds.has(track.id) ? "저장 해제" : "영상 저장"}`} title={savedIds.has(track.id) ? "저장 해제" : "영상 저장"} aria-pressed={savedIds.has(track.id)} className="channel-save-button" disabled={!!initialSaved.error} onClick={() => changeSaved([track.id], savedIds.has(track.id))}><Bookmark size={15} fill={savedIds.has(track.id) ? "currentColor" : "none"} /></IconButton>} />}
+        renderReadOnlyAction={track => <>
+          <IconButton label={`${track.title} ${savedIds.has(track.id) ? "저장 해제" : "영상 저장"}`} title={savedIds.has(track.id) ? "저장 해제" : "영상 저장"} aria-pressed={savedIds.has(track.id)} className="channel-save-button" disabled={!!initialSaved.error} onClick={() => changeSaved([track.id], savedIds.has(track.id))}><Bookmark size={15} fill={savedIds.has(track.id) ? "currentColor" : "none"} /></IconButton>
+          {track.url && <IconButton label={`${track.title} 영상 링크 복사`} title="영상 링크 복사" onClick={() => void copyVideoLink(track.url)}><Copy size={15} /></IconButton>}
+        </>} />}
     </div>
     {addOpen && <Dialog title="관심 채널 등록" eyebrow="ADD CHANNEL" className="channel-add-dialog" close={closeChannelAdd} closeDisabled={busy} inactive={keyOpen}>
       <form className="channel-add" onSubmit={event => { event.preventDefault(); void update(true); }}>

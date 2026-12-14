@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -65,6 +66,7 @@ export default function TrackDetailsDialog({
   onSeekMarker,
 }: TrackDetailsDialogProps) {
   const [draft, setDraft] = useState(track);
+  const sourceUrl = draft.url;
   const [initialRows] = useState(() => ({ markers: markerRowsFor(track), segments: segmentRowsFor(track) }));
   const [markerRows, setMarkerRows] = useState(initialRows.markers);
   const [markerImportOpen, setMarkerImportOpen] = useState(false);
@@ -314,18 +316,31 @@ export default function TrackDetailsDialog({
           try { await onSetHidden(track.id, !track.hidden); }
           finally { if (active.current) setHiding(false); }
         }}>{track.hidden ? <Eye size={14} /> : <EyeOff size={14} />}{track.hidden ? "다시 표시" : "숨기기"}</button>}
-        {draft.url && (
-          <a
-            className="track-source-link"
-            aria-label="음악 원본 링크 열기"
-            title="음악 원본 링크 열기"
-            href={draft.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <ExternalLink size={14} />
-            원본
-          </a>
+        {sourceUrl && (
+          <div className="track-source-actions">
+            <button type="button" className="secondary" title="음악 원본 링크 복사" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(sourceUrl);
+                if (active.current) notify("원본 링크를 복사했어요.");
+              } catch {
+                if (active.current) notify("원본 링크를 복사하지 못했어요.");
+              }
+            }}>
+              <Copy size={14} />
+              링크 복사
+            </button>
+            <a
+              className="track-source-link"
+              aria-label="음악 원본 링크 열기"
+              title="음악 원본 링크 열기"
+              href={sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ExternalLink size={14} />
+              원본
+            </a>
+          </div>
         )}
         </div>
         <TrackMarkersEditor track={editTrack} rows={markerRows} setRows={setMarkerRows} disabled={saving} getPosition={getPosition} onSeek={onSeekMarker}

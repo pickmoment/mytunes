@@ -17,11 +17,11 @@ body:has(.channel-section) { min-width: 320px; }
 .channel-refresh { min-width: 90px; }
 .channel-section .channel-save-button { color: var(--muted); }
 .channel-section .channel-save-button[aria-pressed="true"] { color: var(--accent-text, var(--accent)); }
-.channel-section .channel-track-table th:last-child { width: 76px; }
+.channel-section .channel-track-table th:last-child { width: 96px; }
 .channel-section .channel-track-table .row-actions { white-space: nowrap; }
 .channel-section .channel-track-table .row-actions > .icon-button { width: 28px; height: 28px; }
 .channel-section .track-card .card-meta > .channel-save-button { margin-left: auto; }
-.channel-section .track-card .card-meta > .channel-save-button + a.icon-button { margin-left: 0; }
+.channel-section .track-card .card-meta > .channel-save-button ~ .icon-button { margin-left: 0; }
 .channel-notice { position: fixed; right: 20px; bottom: calc(var(--player-height) + 16px); z-index: 65; max-width: calc(100vw - 40px); margin: 0; padding: 10px 14px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: 0 6px 24px #0003; color: var(--text-secondary); font-size: 11px; line-height: 1.7; }
 .channel-list-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .channel-list-toggle { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0; color: var(--text-secondary); font-size: 11px; }
@@ -67,7 +67,8 @@ body:has(.channel-section) { min-width: 320px; }
   .channel-section .result-summary { display: none; }
   .channel-section .channel-track-table th.selection-cell, .channel-section .channel-track-table td.selection-cell { width: 28px; }
   .channel-section .channel-track-table th.time-cell { width: 42px; }
-  .channel-section .channel-track-table th:last-child { width: 64px; }
+  .channel-section .channel-track-table th:last-child { width: 80px; }
+  .channel-section .channel-track-table .row-actions > .icon-button { width: 24px; }
 }
 @media (max-width: 380px) {
   .channel-heading-actions { grid-column: 2 / -1; grid-row: 4; justify-self: end; margin-top: 10px; }

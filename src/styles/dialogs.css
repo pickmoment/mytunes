@@ -430,7 +430,8 @@
 .track-details .form-label input { padding: 7px 9px; min-height: 33px; font-size: 11px; }
 .track-quick-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0 8px; }
 .track-quick-actions .secondary, .track-source-link { display: inline-flex; align-items: center; gap: 5px; padding: 7px 8px; min-height: 30px; font-size: 10px; }
-.track-source-link { color: var(--accent-text, var(--accent)); margin-left: auto; }
+.track-source-actions { display: flex; align-items: center; gap: inherit; margin-inline-start: auto; }
+.track-source-link { color: var(--accent-text, var(--accent)); }
 .track-details .youtube-segments { margin: 10px 0; padding: 10px; }
 .track-more { margin-top: 9px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .track-more > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted); font-size: 11px; }

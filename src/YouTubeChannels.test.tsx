@@ -18,6 +18,7 @@ const onResultsChange = vi.fn();
 const setLayout = vi.fn();
 const playResults = vi.fn();
 const onMenu = vi.fn();
+const notify = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear(); sessionStorage.clear();
@@ -27,7 +28,7 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-async function render(layout: "list" | "grid" = "list") { await act(async () => root.render(<YouTubeChannels onMenu={onMenu} onTracksChange={onTracksChange} onResultsChange={onResultsChange} tracksById={new Map()} layout={layout} setLayout={setLayout} playing={false} startTrack={startTrack} playResults={playResults} />)); }
+async function render(layout: "list" | "grid" = "list") { await act(async () => root.render(<YouTubeChannels onMenu={onMenu} onTracksChange={onTracksChange} onResultsChange={onResultsChange} tracksById={new Map()} layout={layout} setLayout={setLayout} playing={false} startTrack={startTrack} playResults={playResults} notify={notify} />)); }
 function button(text: string) { return [...container.querySelectorAll("button")].find(button => button.textContent === text)!; }
 async function selectChannels(names: string[]) {
   const all = container.querySelector<HTMLButtonElement>('[aria-label="전체 채널 선택"]')!;
@@ -49,6 +50,26 @@ async function enterChannel(value: string) {
   });
 }
 async function submitChannel() { await act(async () => container.querySelector(".channel-add")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))); }
+
+it.each(["list", "grid"] as const)("copies the original video link in the %s layout", async layout => {
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Denied"));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  saveChannelVideos(first.videos!);
+  await render(layout);
+
+  const label = "First song 영상 링크 복사";
+  const original = container.querySelector<HTMLAnchorElement>('[aria-label="First song YouTube에서 열기"]')!;
+  expect(original.previousElementSibling?.getAttribute("aria-label")).toBe(label);
+  await clickLabel(label);
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(original.getAttribute("href"));
+  expect(notify).toHaveBeenLastCalledWith("영상 링크를 복사했어요.");
+
+  await showSaved();
+  await clickLabel(label);
+  expect(writeText).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenLastCalledWith("영상 링크를 복사하지 못했어요.");
+  expect(startTrack).not.toHaveBeenCalled();
+});
 
 it("switches inline tabs while retaining channel controls, search and layout, and shows counts for both lists", async () => {
   saveChannelVideos(first.videos!);

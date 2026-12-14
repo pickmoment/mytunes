@@ -305,6 +305,7 @@ export default function App() {
             startTrack={startTrack} playResults={playResults}
             searchRef={searchRef}
             fullscreenControl={<FullscreenButton onError={notify} />}
+            notify={notify}
           /></Suspense> : <>
           <LibraryHero track={current} getMedia={playback.getMediaElement}
             trackCount={visibleTracks.length} bpmCount={visibleTracks.filter(track => !!track.bpm).length} playlistCount={playlists.length}
