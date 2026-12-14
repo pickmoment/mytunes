@@ -28,7 +28,7 @@ beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 it("switches from the library summary to the whole current-track view and follows playback", async () => {
   await render(song);
@@ -65,4 +65,29 @@ it("remembers the view while remaining usable when no track is selected", async 
   await render(song);
   expect(toggle().getAttribute("aria-pressed")).toBe("true");
   expect(container.querySelector("h1")?.textContent).toBe(song.title);
+});
+
+it("scrolls only overflowing text and stops when it fits after resizing", async () => {
+  let available = 70;
+  const resizeCallbacks: Array<() => void> = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resizeCallbacks.push(callback); }
+    observe() {}
+    disconnect() {}
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const width = this.classList.contains("hero-scroll-text") ? available : (this.textContent?.length ?? 0) * 8;
+    return new DOMRect(0, 0, width, 16);
+  });
+  await render({ ...song, title: "A long title" });
+  await act(async () => toggle().click());
+  const title = container.querySelector<HTMLElement>("h1 .hero-scroll-text")!;
+  const artist = container.querySelector<HTMLElement>(".hero-track-artist .hero-scroll-text")!;
+  expect(title.hasAttribute("data-overflow")).toBe(true);
+  expect(title.style.getPropertyValue("--hero-scroll-offset")).toBe("-26px");
+  expect(artist.hasAttribute("data-overflow")).toBe(false);
+  available = 100;
+  await act(async () => resizeCallbacks.forEach(callback => callback()));
+  expect(title.hasAttribute("data-overflow")).toBe(false);
+  expect(title.hasAttribute("tabindex")).toBe(false);
 });

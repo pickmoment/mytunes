@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Activity, AudioLines, Disc3, ListMusic, Music2, Plus } from "lucide-react";
 import { markerTitleAt, trackMarkers } from "./markers";
 import type { Track } from "./types";
@@ -7,6 +7,38 @@ import { useAudioPosition } from "./useAudioPosition";
 import type { PlaybackMedia } from "./youtube-media";
 
 const PREFERENCE_KEY = "mytunes-library-hero-current-track";
+
+function HeroScrollingText({ text }: { text: string }) {
+  const viewport = useRef<HTMLSpanElement>(null);
+  const content = useRef<HTMLSpanElement>(null);
+  const [distance, setDistance] = useState(0);
+
+  useLayoutEffect(() => {
+    const outer = viewport.current!;
+    const inner = content.current!;
+    outer.scrollLeft = 0;
+    const measure = () => setDistance(Math.max(0, Math.ceil(
+      inner.getBoundingClientRect().width - outer.getBoundingClientRect().width,
+    )));
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(outer);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [text]);
+
+  return <span ref={viewport} className="hero-scroll-text" data-overflow={distance > 0 ? "" : undefined}
+    tabIndex={distance > 0 ? 0 : undefined} onBlur={event => { event.currentTarget.scrollLeft = 0; }} style={distance > 0 ? {
+      "--hero-scroll-offset": `-${distance}px`,
+      "--hero-scroll-duration": `${Math.max(5, distance / 44 + 2)}s`,
+    } as CSSProperties : undefined}>
+    <span ref={content} key={text}>{text}</span>
+  </span>;
+}
 
 function CurrentTrack({ track, getMedia }: {
   track: Track;
@@ -19,10 +51,10 @@ function CurrentTrack({ track, getMedia }: {
     {track.artwork && <img className="hero-track-backdrop" src={track.artwork} alt="" aria-hidden="true" />}
     <div className="hero-track">
       <div className="hero-track-title">
-        <h1 title={track.title}>{track.title}</h1>
-        {track.artist && <p className="hero-track-artist" title={track.artist}>{track.artist}</p>}
+        <h1 title={track.title}><HeroScrollingText text={track.title} /></h1>
+        {track.artist && <p className="hero-track-artist" title={track.artist}><HeroScrollingText text={track.artist} /></p>}
       </div>
-      {marker && <p className="hero-track-marker" title={marker}>{marker}</p>}
+      {marker && <p className="hero-track-marker" title={marker}><HeroScrollingText text={marker} /></p>}
     </div>
   </>;
 }
