@@ -39,8 +39,9 @@ it("creates songs from saved segments and disables creation when those segments 
 it("uses named or unnamed markers to fill individual segment boundaries", async () => {
   await render({ ...source, markers: [{ id: "start", time: 5 }, { id: "end", title: "Chorus", time: 15.5 }] });
   for (const [label, id] of [["1번 구간 시작 마커", "start"], ["1번 구간 끝 마커", "end"]]) {
+    const select = container.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
+    await act(async () => select.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
     await act(async () => {
-      const select = container.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
       select.value = id;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -70,4 +71,13 @@ it("leaves the final end editable when the video duration is unknown", async () 
   await act(async () => button("마커에서 구간 가져오기").click());
   expect(container.querySelector('[role="status"]')?.textContent).toContain("마지막 구간의 끝 시간");
   expect(value("2번 구간 끝")).toBe("");
+});
+
+it("keeps the segment draft when the markers exceed the segment limit even with an unknown end", async () => {
+  const markers = Array.from({ length: 501 }, (_, time) => ({ id: `marker-${time}`, time }));
+  await render({ ...source, duration: 0, markers });
+  await act(async () => button("마커에서 구간 가져오기").click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("최대 500개");
+  expect(value("1번 구간 제목")).toBe("");
+  expect(value("2번 구간 제목")).toBeUndefined();
 });

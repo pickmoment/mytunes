@@ -7,6 +7,9 @@
 .marker-navigation button:hover:not(:disabled) { color: var(--accent-text, var(--accent)); background: var(--accent-soft); }
 .marker-navigation .marker-add { margin-left: auto; border-left: 1px solid var(--border); padding-left: 10px; color: var(--accent-text, var(--accent)); }
 .marker-navigation button:disabled { opacity: .35; }
+.search-box.marker-search { gap: 6px; width: 100%; min-height: 30px; margin: 0 0 8px; padding: 5px 8px; }
+.marker-search:focus-within { outline: 1px solid var(--accent); }
+.marker-search input { font-size: 11px; }
 .marker-list { list-style: none; padding: 0; margin: 0; max-height: 200px; overflow-y: auto; }
 .marker-list li { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
 .marker-list button { display: flex; align-items: center; text-align: left; gap: 10px; padding: 10px 5px; }

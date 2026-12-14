@@ -3,7 +3,7 @@ import { captureTrackInfo } from "./track-info";
 import { youtubeVideoId } from "./youtube";
 
 export type { YouTubeSegment } from "./types";
-export const MAX_YOUTUBE_SEGMENTS = 100;
+export const MAX_YOUTUBE_SEGMENTS = 500;
 
 export function parseVideoTime(value: string): number | undefined {
   const text = value.trim();

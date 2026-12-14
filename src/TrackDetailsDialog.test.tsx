@@ -200,6 +200,28 @@ it("saves metadata, imported markers and segments made from those unsaved marker
   expect(close).toHaveBeenCalledOnce();
 });
 
+it("converts and saves 500 markers as segment rows while loading marker choices on demand", async () => {
+  const markers = Array.from({ length: 500 }, (_, time) => ({ id: `marker-${time}`, time, title: `곡 ${time + 1}` }));
+  await act(async () => render({ ...video, duration: 500, markers }));
+  const details = container.querySelector<HTMLDetailsElement>(".youtube-segments")!;
+  details.open = true;
+  await act(async () => button("마커에서 구간 가져오기").click());
+  expect(details.querySelectorAll(".youtube-segment-row")).toHaveLength(500);
+  expect(button("구간 추가").disabled).toBe(true);
+
+  const markerSelect = details.querySelector<HTMLSelectElement>('[aria-label="500번 구간 시작 마커"]')!;
+  expect(details.querySelectorAll("option")).toHaveLength(1000);
+  await act(async () => markerSelect.focus());
+  expect(markerSelect.options).toHaveLength(501);
+  await act(async () => markerSelect.blur());
+  expect(markerSelect.options).toHaveLength(1);
+
+  await submit();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(video.id, expect.objectContaining({
+    youtubeSegments: markers.map(({ title, time }) => ({ title, start: time, end: time + 1 })),
+  }));
+});
+
 it("dismisses only the marker import dialog when Escape is pressed", async () => {
   await act(async () => render());
   await act(async () => button("텍스트에서 마커 가져오기").click());

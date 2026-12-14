@@ -2,7 +2,7 @@ import { deflateSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createShareUrl, readShareHash } from "./share-links";
 import { createYouTubeTrack } from "./youtube";
-import { exportLinkTracks } from "./link-transfer";
+import { exportLinkTracks, importLinkTracks } from "./link-transfer";
 import { readSharePayload, sharePayloads } from "./share-payload";
 const song = { ...createYouTubeTrack("M7lc1UVf-VE", "한글 🎵 제목"), artist: "채널", tags: ["공부"], youtubeStart: 10, youtubeEnd: 20, duration: 10 };
 afterEach(() => vi.unstubAllGlobals());
@@ -156,4 +156,15 @@ it("round-trips optional marker names in plain and dictionary payloads and share
   const restored = (await readShareHash(url.hash))[0];
   expect(restored.markers?.[0].title).toBeUndefined();
   expect(restored.markers?.[1]).toMatchObject({ title: "Chorus", time: 5.25 });
+});
+
+it("preserves 500 markers and segments in share URLs and exported JSON", async () => {
+  const markers = Array.from({ length: 500 }, (_, time) => ({ id: `marker-${time}`, title: `곡 ${time + 1}`, time }));
+  const youtubeSegments = markers.map(({ title, time }) => ({ title, start: time, end: time + 1 }));
+  const marked = { ...song, youtubeStart: undefined, youtubeEnd: undefined, duration: 500, markers, youtubeSegments };
+  const url = new URL(await createShareUrl([marked], "https://example.com/"));
+  const [shared] = await readShareHash(url.hash);
+  expect(shared.markers?.map(({ title, time }) => ({ title, time }))).toEqual(markers.map(({ title, time }) => ({ title, time })));
+  expect(shared.youtubeSegments).toEqual(youtubeSegments);
+  expect(importLinkTracks(exportLinkTracks([marked]))[0]).toMatchObject({ markers, youtubeSegments });
 });

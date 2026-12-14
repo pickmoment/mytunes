@@ -26,12 +26,14 @@ export function filterTracks(
     .filter(Boolean);
   return tracks
     .filter((t) => {
-      const text =
-        `${t.title} ${t.artist} ${t.album} ${t.genre} ${(t.tags ?? []).map((tag) => "#" + tag).join(" ")} ${t.year ?? ""} ${t.format} ${t.bpm ?? ""}`
+      if (words.length) {
+        const markerTitles = (t.markers ?? []).map(marker => marker.title ?? "").join(" ");
+        const text = `${t.title} ${t.artist} ${t.album} ${t.genre} ${(t.tags ?? []).map((tag) => "#" + tag).join(" ")} ${t.year ?? ""} ${t.format} ${t.bpm ?? ""} ${markerTitles}`
           .normalize("NFC")
           .toLocaleLowerCase();
+        if (!words.every((word) => text.includes(word))) return false;
+      }
       return (
-        words.every((word) => text.includes(word)) &&
         (!filters.genre || t.genre === filters.genre) &&
         (!filters.source || t.source === filters.source) &&
         (!filters.unknownBpm || !t.bpm) &&

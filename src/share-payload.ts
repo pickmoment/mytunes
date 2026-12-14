@@ -2,7 +2,9 @@ import type { Track, UserTrackEdits } from "./types";
 import { importLinkTracks } from "./link-transfer";
 import { youtubeVideoId } from "./youtube";
 import { dropboxFile, normalizeDropboxUrl } from "./dropbox";
+import { MAX_MARKERS } from "./markers";
 import { editedFields, userTrackEdits } from "./user-track-edits";
+import { MAX_YOUTUBE_SEGMENTS } from "./youtube-segments";
 
 export const MAX_SHARE_BYTES = 256 * 1024;
 const utf8 = new TextEncoder();
@@ -125,7 +127,9 @@ export function readSharePayload(payload: string): Track[] {
     const url = youtube ? `https://www.youtube.com/watch?v=${ref}` : unpackUrl(ref);
     let name = youtube ? `YouTube · ${ref}` : "링크 음악";
     try { if (!youtube) name = decodeURIComponent(new URL(url).pathname.split("/").pop() || name).replace(/\.[^.]+$/, ""); } catch { /* Validated below. */ }
-    for (const index of [9, 10]) if (row[index] != null && (!Array.isArray(row[index]) || row[index].length > 100)) throw invalid();
+    for (const [index, limit] of [[9, MAX_YOUTUBE_SEGMENTS], [10, MAX_MARKERS]]) {
+      if (row[index] != null && (!Array.isArray(row[index]) || row[index].length > limit)) throw invalid();
+    }
     const entry = {
       source: youtube ? "youtube" : "url", url,
       ...edits, title: edits.title ?? name,

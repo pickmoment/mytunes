@@ -13,6 +13,13 @@ describe("YouTube segment definitions", () => {
     expect(new Set(tracks.map(track => track.id)).size).toBe(2);
     expect(source.duration).toBe(600);
   });
+  it("creates 500 independent tracks and rejects a 501st segment", () => {
+    const segments = Array.from({ length: 500 }, (_, start) => ({ title: `곡 ${start + 1}`, start, end: start + 1 }));
+    const tracks = createYouTubeSegments(source, segments);
+    expect(tracks).toHaveLength(500);
+    expect(tracks.at(-1)).toMatchObject({ title: "곡 500", youtubeStart: 499, youtubeEnd: 500 });
+    expect(() => createYouTubeSegments(source, [...segments, { title: "곡 501", start: 500, end: 501 }])).toThrow("1~500개");
+  });
   it.each([
     [{ title: "", start: 0, end: 5 }],
     [{ title: "One", start: -1, end: 5 }],

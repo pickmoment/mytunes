@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type MouseEventHandler, type SetStateAction } from "react";
-import { Flag, MapPinPlus, Plus, Trash2 } from "lucide-react";
+import { Flag, MapPinPlus, Plus, Search, Trash2 } from "lucide-react";
 import type { Track, TrackMarker } from "./types";
-import { MAX_MARKERS, MAX_MARKER_TITLE_LENGTH, importMarkerText } from "./markers";
+import { MAX_MARKERS, MAX_MARKER_TITLE_LENGTH, importMarkerText, markerTitleSearch } from "./markers";
 import { parseVideoTime } from "./youtube-segments";
 import { Dialog } from "./ui";
 import "./markers.css";
@@ -78,9 +78,14 @@ export default function TrackMarkersEditor({ track, rows, setRows, onOpenImport,
   getPosition?: () => number | null;
   onSeek?: (time: number) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const [focusedRowId, setFocusedRowId] = useState<string>();
   const markers = markersFromRows(rows);
+  const matchesTitle = markerTitleSearch(query);
+  const visibleRows = rows.flatMap((row, index) => row.id === focusedRowId || matchesTitle(row.title) ? [{ row, index }] : []);
   function add(time?: number) {
     if (rows.length >= MAX_MARKERS) return;
+    setQuery("");
     setRows(previous => [...previous, { id: crypto.randomUUID(), title: "", time: time === undefined ? "" : markerInputTime(time) }]);
   }
   return <details className="track-markers" open>
@@ -89,8 +94,15 @@ export default function TrackMarkersEditor({ track, rows, setRows, onOpenImport,
     <fieldset disabled={disabled} onKeyDown={event => {
       if (event.key === "Enter" && event.target instanceof HTMLInputElement) { event.preventDefault(); event.stopPropagation(); }
     }}>
+      {rows.length > 0 && <label className="search-box marker-search"><Search size={14} aria-hidden="true" />
+        <input type="search" aria-label="마커 이름 검색" placeholder="마커 이름 검색" value={query} onChange={event => setQuery(event.target.value)} />
+      </label>}
       {!rows.length && <p className="marker-empty">아직 마커가 없어요.</p>}
-      {rows.map((row, index) => <div className="marker-edit-row" key={row.id}>
+      {rows.length > 0 && !visibleRows.length && <p className="marker-empty" role="status">일치하는 마커가 없어요.</p>}
+      {visibleRows.map(({ row, index }) => <div className="marker-edit-row" key={row.id}
+        onFocus={() => setFocusedRowId(row.id)} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedRowId(undefined);
+        }}>
         <label>이름(선택)<input aria-label={`${index + 1}번 마커 이름`} maxLength={MAX_MARKER_TITLE_LENGTH} placeholder="이름 없이 저장 가능" value={row.title} onChange={event => {
           setRows(previous => previous.map(item => item.id === row.id ? { ...item, title: event.target.value } : item));
         }} /></label>
@@ -110,7 +122,7 @@ export default function TrackMarkersEditor({ track, rows, setRows, onOpenImport,
         }}><MapPinPlus size={14} />현재 위치 추가</button>}
         <div className="editor-import-actions">
           <button type="button" className="secondary" aria-haspopup="dialog" onClick={onOpenImport}>텍스트에서 마커 가져오기</button>
-          <button type="button" className="secondary" disabled={!rows.length} onClick={() => setRows([])}>마커 초기화</button>
+          <button type="button" className="secondary" disabled={!rows.length} onClick={() => { setRows([]); setQuery(""); }}>마커 초기화</button>
         </div>
       </div>
     </fieldset>

@@ -2,7 +2,7 @@ import { formatTime } from "./library";
 import type { Track, TrackMarker } from "./types";
 import { parseVideoTime } from "./youtube-segments";
 
-export const MAX_MARKERS = 100;
+export const MAX_MARKERS = 500;
 export const MAX_MARKER_TITLE_LENGTH = 100;
 const POSITION_EPSILON = 0.05;
 export class MarkerError extends Error {}
@@ -34,6 +34,15 @@ export function trackMarkers(track?: Pick<Track, "markers" | "duration">): Track
   return (track?.markers ?? []).filter(marker =>
     Number.isFinite(marker.time) && marker.time >= 0 && (!track?.duration || marker.time <= track.duration),
   ).slice().sort((a, b) => a.time - b.time);
+}
+
+export function markerTitleSearch(query: string) {
+  const words = query.trim().normalize("NFC").toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return (title = "") => {
+    if (!words.length) return true;
+    const text = title.normalize("NFC").toLocaleLowerCase();
+    return words.every(word => text.includes(word));
+  };
 }
 
 export function markerTitleAt(markers: TrackMarker[], position: number): string | undefined {

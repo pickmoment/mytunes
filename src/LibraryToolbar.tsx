@@ -23,7 +23,7 @@ export default function LibraryToolbar({
             ref={searchRef}
             type="search"
             aria-label="음악 검색"
-            placeholder="곡, 아티스트, 앨범, 장르 검색"
+            placeholder="곡, 아티스트, 앨범, 장르, 마커 검색"
             value={filters.query}
             onChange={(e) => updateFilter("query", e.target.value)}
           />

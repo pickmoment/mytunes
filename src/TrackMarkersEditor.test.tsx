@@ -67,6 +67,22 @@ it("keeps markers beyond an updated duration visible so their times can be repai
   expect(container.querySelector<HTMLButtonElement>('[aria-label="1번 마커로 이동"]')!.disabled).toBe(false);
 });
 
+it("filters draft markers, keeps a focused match editable, and restores the full list when cleared", async () => {
+  await render({ ...track, markers: [{ id: "intro", title: "첫 곡", time: 5 }, { id: "chorus", title: "마지막 Chorus".normalize("NFD"), time: 20 }] });
+  await fill("마커 이름 검색", "마지막 CHOR");
+  expect(markerNames()).toEqual(["마지막 Chorus".normalize("NFD")]);
+  const name = container.querySelector<HTMLInputElement>('[aria-label="2번 마커 이름"]')!;
+  await act(async () => name.focus());
+  await fill("2번 마커 이름", "Outro");
+  expect(document.activeElement).toBe(name);
+  expect(name.value).toBe("Outro");
+
+  await act(async () => container.querySelector<HTMLInputElement>('[aria-label="마커 이름 검색"]')!.focus());
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("일치하는 마커가 없어요.");
+  await fill("마커 이름 검색", "");
+  expect(markerNames()).toEqual(["첫 곡", "Outro"]);
+});
+
 it("imports inline YouTube timestamps into the marker draft while preserving nearby existing markers", async () => {
   const song = { ...track, duration: 4000, markers: [{ id: "keep", time: 5.02, title: "My marker" }],
     youtubeSegments: [{ start: 10, end: 12, title: "Saved segment" }] };

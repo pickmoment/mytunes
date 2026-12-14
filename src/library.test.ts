@@ -80,6 +80,13 @@ describe("music discovery", () => {
       ).map((t) => t.id),
     ).toEqual(["1"]);
   });
+  it("finds tracks by saved marker names and combines those names with track metadata", () => {
+    const marked = { ...base, markers: [{ id: "intro", time: 1 }, { id: "chorus", time: 25, title: "마지막 Chorus".normalize("NFD") }] };
+    const input = [marked, ...tracks.slice(1)];
+    expect(filterTracks(input, { ...emptyFilters, query: "마지막 CHORUS" }, "added")).toEqual([marked]);
+    expect(filterTracks(input, { ...emptyFilters, query: "summer 마지막" }, "added")).toEqual([marked]);
+    expect(filterTracks(input, { ...emptyFilters, query: "dawn 마지막" }, "added")).toEqual([]);
+  });
   it("combines source, genre, and inclusive BPM ranges", () => {
     expect(
       filterTracks(
