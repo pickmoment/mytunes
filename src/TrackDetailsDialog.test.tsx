@@ -200,6 +200,43 @@ it("saves metadata, imported markers and segments made from those unsaved marker
   expect(close).toHaveBeenCalledOnce();
 });
 
+it.each(["linked", "plain"])("registers an unnumbered OST list with %s timestamps as segments", async format => {
+  const songs = [
+    { time: 0, clock: "00:00", title: "[도깨비] 펀치 - Stay With Me" },
+    { time: 38, clock: "00:38", title: "샘킴 - Who Are You" },
+    { time: 126, clock: "02:06", title: "에일리 - 첫눈처럼 너에게 가겠다" },
+    { time: 241, clock: "04:01", title: "[아이리스] 백지영 - 잊지 말아요" },
+    { time: 1906, clock: "31:46", title: "[군주 - 가면의 주인] 볼빨간사춘기 - 처음부터 너와 나" },
+    { time: 2467, clock: "41:07", title: "10cm - Perfect" },
+    { time: 3601, clock: "01:00:01", title: "[라이프] 정승환 - 잘 지내요" },
+    { time: 4100, clock: "01:08:20", title: "[이태원 클라쓰] 하현우 - 돌덩이" },
+  ];
+  const source = { ...video, url: "https://www.youtube.com/watch?v=SHn_z7qLaTQ", duration: 4200 };
+  const entries = songs.map(({ time, clock, title }) => {
+    const query = time === 0 ? "\\&pp=extra" : String.raw`\&t=${time}s\&pp=extra`;
+    const timestamp = format === "linked"
+      ? String.raw`[${clock}](${source.url}\&list=RDSHn_z7qLaTQ\&index=1${query})`
+      : clock;
+    return `${title} ${timestamp}`;
+  });
+  const text = ["드라마 OST 모음", entries.slice(0, 4).join(" "), "두 번째 목록", entries.slice(4).join("  "), "전체 영상은 위 링크에서 확인하세요."].join("\n");
+
+  await act(async () => render(source));
+  await act(async () => button("텍스트에서 마커 가져오기").click());
+  await act(async () => {
+    const input = container.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("마커 추출").click());
+  expect(notify).toHaveBeenLastCalledWith("마커 8개를 편집 목록에 추가했어요.");
+  await act(async () => button("마커에서 구간 가져오기").click());
+  await submit();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(source.id, expect.objectContaining({
+    youtubeSegments: songs.map(({ time, title }, index) => ({ title, start: time, end: songs[index + 1]?.time ?? source.duration })),
+  }));
+});
+
 it("converts and saves 500 markers as segment rows while loading marker choices on demand", async () => {
   const markers = Array.from({ length: 500 }, (_, time) => ({ id: `marker-${time}`, time, title: `곡 ${time + 1}` }));
   await act(async () => render({ ...video, duration: 500, markers }));

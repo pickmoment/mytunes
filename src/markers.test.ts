@@ -29,6 +29,21 @@ it("imports and saves 500 markers while rejecting larger imports or totals", () 
   expect(() => importMarkerText(track, [], `${text}\n8:20 다음 곡`)).toThrow("한 번에 마커 500개");
   expect(() => importMarkerText(track, markers, "8:20 다음 곡")).toThrow("곡마다 최대 500개");
 });
+
+it("finds title-first entries from timestamp placement and ignores surrounding prose and URLs", () => {
+  const text = [
+    "아래에서 들을 수 있는 곡입니다.",
+    "첫 소절 [0:00](https://example.com/start) 두 번째 [0:15] 테이크 [0:30](https://example.com/next)",
+    "메모 3:00",
+    "마지막 곡 [1:02](https://example.com/last) https://example.com/credits",
+    "전체 영상은 설명에 있습니다.",
+  ].join("\n");
+  expect(importMarkerText({ duration: 90 }, [], text)).toMatchObject([
+    { title: "첫 소절", time: 0 },
+    { title: "두 번째 [0:15] 테이크", time: 30 },
+    { title: "마지막 곡", time: 62 },
+  ]);
+});
 it("moves strictly before or after the current marker without wrapping and filters stale out-of-range markers", () => {
   const markers = trackMarkers({ duration: 30, markers: [{ id: "c", time: 20 }, { id: "a", time: 0 }, { id: "b", time: 10 }, { id: "old", time: 40 }] });
   expect(adjacentMarker(markers, 10, -1)?.time).toBe(0);
