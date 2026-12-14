@@ -2,12 +2,13 @@ import { formatTime } from "./library";
 import type { Track, TrackMarker } from "./types";
 
 export const MAX_MARKERS = 100;
+export const MAX_MARKER_TITLE_LENGTH = 100;
 const POSITION_EPSILON = 0.05;
 export class MarkerError extends Error {}
 
 export function normalizeMarkerTitle(title?: string): string | undefined {
-  if (title !== undefined && (typeof title !== "string" || title.trim().length > 100))
-    throw new MarkerError("마커 이름은 100자 이내로 입력해 주세요.");
+  if (title !== undefined && (typeof title !== "string" || title.trim().length > MAX_MARKER_TITLE_LENGTH))
+    throw new MarkerError(`마커 이름은 ${MAX_MARKER_TITLE_LENGTH}자 이내로 입력해 주세요.`);
   return title?.trim() || undefined;
 }
 
@@ -38,6 +39,16 @@ export function addTrackMarker(track: Track, time: number): TrackMarker[] {
   return validateMarkers(track, [...(track.markers ?? []), {
     id: crypto.randomUUID(), time,
   }]);
+}
+
+export function addSegmentStartMarkers(track: Track, markers: TrackMarker[]): TrackMarker[] {
+  const combined = [...markers];
+  for (const segment of track.youtubeSegments ?? []) {
+    if (combined.some(marker => Math.abs(marker.time - segment.start) < POSITION_EPSILON)) continue;
+    const title = segment.title.slice(0, MAX_MARKER_TITLE_LENGTH).replace(/[\uD800-\uDBFF]$/, "");
+    combined.push({ id: crypto.randomUUID(), title, time: segment.start });
+  }
+  return validateMarkers(track, combined);
 }
 
 export function adjacentMarker(markers: TrackMarker[], time: number, direction: -1 | 1): TrackMarker | undefined {

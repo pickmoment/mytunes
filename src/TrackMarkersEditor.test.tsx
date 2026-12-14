@@ -69,3 +69,21 @@ it("keeps markers beyond an updated duration visible so their times can be repai
   await act(async () => button("마커 저장").click());
   expect(save).toHaveBeenCalledWith(track.id, [expect.objectContaining({ id: "a", time: 5 })]);
 });
+
+it("adds saved segment starts to the marker draft without replacing or duplicating nearby markers", async () => {
+  const song = { ...track, markers: [{ id: "keep", time: 5.02, title: "My marker" }] };
+  await act(async () => root.render(<TrackMarkersEditor key="segment-markers" track={song} onSave={save} />));
+  await fill("1번 마커 이름", "Edited marker");
+  await act(async () => root.render(<TrackMarkersEditor key="segment-markers" track={{ ...song, youtubeSegments: [
+    { start: 5, end: 10, title: "Already marked" },
+    { start: 20.125, end: 25, title: "Next song" },
+  ] }} onSave={save} />));
+  await act(async () => button("저장된 구간 시작점 가져오기").click());
+  await act(async () => button("저장된 구간 시작점 가져오기").click());
+  expect(save).not.toHaveBeenCalled();
+  await act(async () => button("마커 저장").click());
+  expect(save).toHaveBeenCalledWith(song.id, [
+    { id: "keep", time: 5.02, title: "Edited marker" },
+    { id: expect.any(String), time: 20.125, title: "Next song" },
+  ]);
+});

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Check, Flag, LoaderCircle, MapPinPlus, Plus, Trash2 } from "lucide-react";
 import type { Track, TrackMarker } from "./types";
-import { MAX_MARKERS, markerTime, validateMarkers } from "./markers";
+import { MAX_MARKERS, MAX_MARKER_TITLE_LENGTH, addSegmentStartMarkers, markerTime, validateMarkers } from "./markers";
 import { parseVideoTime } from "./youtube-segments";
 import "./markers.css";
 
@@ -30,6 +30,24 @@ export default function TrackMarkersEditor({ track, onSave, getPosition, onSeek 
     if (rows.length >= MAX_MARKERS) return;
     setRows(previous => [...previous, { id: crypto.randomUUID(), title: "", time: time === undefined ? "" : markerTime(time) }]);
   }
+  function fillFromSegments() {
+    clearFeedback();
+    try {
+      const combined = addSegmentStartMarkers(track, markers);
+      const added = combined.length - rows.length;
+      if (!added) {
+        setMessage("모든 구간 시작점에 이미 마커가 있어요.");
+        return;
+      }
+      const existingRows = new Map(rows.map(row => [row.id, row]));
+      setRows(combined.map(marker => existingRows.get(marker.id) ?? {
+        id: marker.id, title: marker.title ?? "", time: String(marker.time),
+      }));
+      setMessage(`구간 시작점 ${added}개를 마커 목록에 추가했어요.`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "구간 시작점을 가져오지 못했어요.");
+    }
+  }
   async function save() {
     if (pending.current) return;
     clearFeedback();
@@ -54,7 +72,7 @@ export default function TrackMarkersEditor({ track, onSave, getPosition, onSeek 
     }}>
       {!rows.length && <p className="marker-empty">아직 마커가 없어요.</p>}
       {rows.map((row, index) => <div className="marker-edit-row" key={row.id}>
-        <label>이름(선택)<input aria-label={`${index + 1}번 마커 이름`} maxLength={100} placeholder="이름 없이 저장 가능" value={row.title} onChange={event => {
+        <label>이름(선택)<input aria-label={`${index + 1}번 마커 이름`} maxLength={MAX_MARKER_TITLE_LENGTH} placeholder="이름 없이 저장 가능" value={row.title} onChange={event => {
           setRows(previous => previous.map(item => item.id === row.id ? { ...item, title: event.target.value } : item)); clearFeedback();
         }} /></label>
         <label>시간<input aria-label={`${index + 1}번 마커 시간`} value={row.time} placeholder="1:23.5" onChange={event => {
@@ -71,6 +89,9 @@ export default function TrackMarkersEditor({ track, onSave, getPosition, onSeek 
           const time = getPosition();
           if (time !== null) add(time);
         }}><MapPinPlus size={14} />현재 위치 추가</button>}
+        {track.source === "youtube" && track.youtubeStart === undefined && !!track.youtubeSegments?.length && (
+          <button type="button" className="secondary" onClick={fillFromSegments}>저장된 구간 시작점 가져오기</button>
+        )}
         <button type="button" className="secondary" disabled={!dirty} onClick={() => void save()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />}마커 저장</button>
       </div>
       {dirty && <p className="edit-hint">수정한 마커는 ‘마커 저장’을 눌러 적용하세요.</p>}
