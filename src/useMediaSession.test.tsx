@@ -171,6 +171,40 @@ it("lets Chrome use the native audio clock without overriding it on every time u
   expect(session.playbackState).toBe("playing");
 });
 
+it("updates the notification title as native audio crosses markers without disturbing the OS clock", async () => {
+  track = { ...song, duration: 100, markers: [{ id: "intro", time: 10, title: "Intro" }, { id: "two", time: 30 }] };
+  const audio = document.createElement("audio");
+  audio.dataset.trackId = song.id;
+  media = audio;
+  await render();
+  const metadata = session.metadata;
+  expect(metadata?.title).toBe("Summer");
+  session.setPositionState.mockClear();
+  audio.currentTime = 10;
+  audio.dispatchEvent(new Event("timeupdate"));
+  expect(session.metadata).toBe(metadata);
+  expect(session.metadata?.title).toBe("Intro · Summer");
+  audio.currentTime = 35;
+  audio.dispatchEvent(new Event("timeupdate"));
+  expect(session.metadata?.title).toBe("2번 마커 · Summer");
+  audio.currentTime = 5;
+  audio.dispatchEvent(new Event("seeked"));
+  expect(session.metadata?.title).toBe("Summer");
+  expect(session.setPositionState).not.toHaveBeenCalled();
+});
+
+it("uses a YouTube segment's relative playback position for its notification title", async () => {
+  track = { ...song, id: "video", source: "youtube", duration: 30, markers: [{ id: "cue", time: 10, title: "Chorus" }] };
+  media = new YouTubeMedia("video", 60, 90);
+  await render();
+  media.currentTime = 12;
+  expect(session.metadata?.title).toBe("Chorus · Summer");
+  expect(session.setPositionState).toHaveBeenLastCalledWith({ duration: 30, playbackRate: 1, position: 12 });
+  track = { ...track, markers: [{ id: "cue", time: 10, title: "Edited marker" }] };
+  await render();
+  expect(session.metadata?.title).toBe("Edited marker · Summer");
+});
+
 it("restores previous/next actions when a video starts and keeps the relative video position", async () => {
   track = { ...song, id: "video", source: "youtube" };
   media = new YouTubeMedia("video", 60, 90);

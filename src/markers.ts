@@ -36,6 +36,18 @@ export function trackMarkers(track?: Pick<Track, "markers" | "duration">): Track
   ).slice().sort((a, b) => a.time - b.time);
 }
 
+export function markerTitleAt(markers: TrackMarker[], position: number): string | undefined {
+  if (!Number.isFinite(position)) return;
+  const nextIndex = markers.findIndex(marker => marker.time > position);
+  const index = (nextIndex === -1 ? markers.length : nextIndex) - 1;
+  const marker = markers[index];
+  return marker ? marker.title?.trim() || `${index + 1}번 마커` : undefined;
+}
+
+export function trackTitleWithMarker(title: string, marker?: string): string {
+  return marker ? `${marker} · ${title}` : title;
+}
+
 export function addTrackMarker(track: Track, time: number): TrackMarker[] {
   return validateMarkers(track, [...(track.markers ?? []), {
     id: crypto.randomUUID(), time,

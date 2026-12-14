@@ -30,18 +30,11 @@ import LyricsIcon from "./LyricsIcon";
 import PlaybackSpeed from "./PlaybackSpeed";
 import PlaybackPosition from "./PlaybackPosition";
 import MarkerControls from "./MarkerControls";
-import { adjacentMarker, trackMarkers } from "./markers";
+import { adjacentMarker, markerTitleAt, trackMarkers, trackTitleWithMarker } from "./markers";
 import PlayerWaveform from "./PlayerWaveform";
 import LocalFileAccessDialog from "./LocalFileAccessDialog";
 import type { YouTubePlayerControls } from "./YouTubePlayer";
 const YouTubePlayer = lazy(() => import("./YouTubePlayer"));
-
-function markerTitleAt(markers: TrackMarker[], position: number) {
-  const nextIndex = markers.findIndex(marker => marker.time > position);
-  const index = (nextIndex === -1 ? markers.length : nextIndex) - 1;
-  const marker = markers[index];
-  return marker ? marker.title?.trim() || `${index + 1}번 마커` : undefined;
-}
 
 function PlaybackSlider({ trackId, position, duration, markers, onSeek }: {
   trackId?: string;
@@ -157,7 +150,7 @@ export default function Player({
   const markerTitle = mediaMatchesTrack ? markerTitleAt(markers, position) : undefined;
   const defaultPageTitle = useRef("");
   const trackTitle = current?.title.trim();
-  const nowPlayingTitle = trackTitle ? `${markerTitle ? `${markerTitle} · ` : ""}${trackTitle} — mytunes` : undefined;
+  const nowPlayingTitle = trackTitle ? `${trackTitleWithMarker(trackTitle, markerTitle)} — mytunes` : undefined;
   useEffect(() => {
     const initialTitle = document.title;
     defaultPageTitle.current = initialTitle;

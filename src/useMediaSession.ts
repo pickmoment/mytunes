@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
+import { markerTitleAt, trackMarkers, trackTitleWithMarker } from "./markers";
 import type { Track } from "./types";
 import type { PlaybackMedia } from "./youtube-media";
 
@@ -77,6 +78,8 @@ export function useMediaSession(options: MediaSessionOptions) {
       const liveMedia = current.getMedia();
       const liveTrack = current.getTrack ? current.getTrack() : current.track;
       const matching = !!liveTrack && liveMedia?.dataset.trackId === liveTrack.id;
+      const markerTitle = matching ? markerTitleAt(trackMarkers(liveTrack), liveMedia.currentTime) : undefined;
+      const title = liveTrack ? trackTitleWithMarker(liveTrack.title.trim(), markerTitle) : "";
       const key = JSON.stringify(liveTrack
         ? [liveTrack.id, liveTrack.title, liveTrack.artist, liveTrack.album, liveTrack.artwork]
         : null);
@@ -84,7 +87,7 @@ export function useMediaSession(options: MediaSessionOptions) {
         optionalUpdate(() => {
           if (!liveTrack || typeof MediaMetadata === "undefined") session.metadata = null;
           else {
-            const metadata = { title: liveTrack.title, artist: liveTrack.artist, album: liveTrack.album };
+            const metadata = { title, artist: liveTrack.artist, album: liveTrack.album };
             try {
               session.metadata = new MediaMetadata({ ...metadata,
                 artwork: liveTrack.artwork ? [{ src: liveTrack.artwork }] : [],
@@ -95,6 +98,9 @@ export function useMediaSession(options: MediaSessionOptions) {
           }
           metadataKey.current = key;
         });
+      } else if (session.metadata && session.metadata.title !== title) {
+        // Change just the title so a marker transition keeps the existing OS metadata and clock.
+        optionalUpdate(() => { if (session.metadata) session.metadata.title = title; });
       }
       // Publish state and position after metadata: replacing metadata may
       // reset the OS timeline. Media events also run without a React commit.
@@ -144,7 +150,7 @@ export function useMediaSession(options: MediaSessionOptions) {
       window.removeEventListener("pageshow", update);
       if (refresh.current === update) refresh.current = undefined;
     };
-  }, [session, getMedia, track?.id, track?.title, track?.artist, track?.album, track?.artwork, track?.duration, playing]);
+  }, [session, getMedia, track?.id, track?.title, track?.artist, track?.album, track?.artwork, track?.duration, track?.markers, playing]);
 
   useEffect(() => () => {
     if (!session) return;
