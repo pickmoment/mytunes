@@ -56,6 +56,19 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.player-track-text:has(> .player-current-marker) {
+  gap: 3px;
+}
+.player-track-text > .player-current-marker {
+  color: var(--accent-text, var(--accent));
+  line-height: 1.25;
+}
+.player-current-marker > svg {
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 0.4em;
+  vertical-align: -0.15em;
+}
 .player-track > .icon-button {
   margin-left: 4px;
 }
@@ -122,10 +135,45 @@
   width: 25px;
   text-align: center;
 }
-.progress-control > input {
+.progress-slider {
+  --progress-thumb-size: 8px;
+  --progress-track-height: 3px;
+  display: flex;
   flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.progress-slider > input[type="range"] {
   width: 100%;
   min-width: 0;
+  margin-inline: 0;
+  position: relative;
+  background: transparent;
+}
+.progress-track {
+  position: absolute;
+  inset-inline: calc(var(--progress-thumb-size) / 2);
+  top: 50%;
+  height: var(--progress-track-height);
+  transform: translateY(-50%);
+  background: var(--border-strong);
+  border-radius: 10px;
+  pointer-events: none;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.progress-marker {
+  position: absolute;
+  top: 50%;
+  width: 1px;
+  height: 7px;
+  background: var(--muted);
+  opacity: 0.65;
+  transform: translate(-50%, -50%);
 }
 .position-control { flex-shrink: 0; }
 .position-trigger {
@@ -745,21 +793,23 @@
   .progress-control > span {
     font-size: 7px;
   }
-  .progress-control > input[type="range"] {
+  .progress-slider {
+    --progress-thumb-size: 18px;
+    --progress-track-height: 4px;
+  }
+  .progress-slider > input[type="range"] {
     height: 44px;
     margin: 0;
     padding: 20px 0;
-    background-clip: content-box;
-    border-radius: 0;
   }
-  .progress-control > input[type="range"]::-webkit-slider-thumb {
-    width: 18px;
-    height: 18px;
+  .progress-slider > input[type="range"]::-webkit-slider-thumb {
+    width: var(--progress-thumb-size);
+    height: var(--progress-thumb-size);
     opacity: 1;
   }
-  .progress-control > input[type="range"]::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
+  .progress-slider > input[type="range"]::-moz-range-thumb {
+    width: var(--progress-thumb-size);
+    height: var(--progress-thumb-size);
     opacity: 1;
   }
   .position-trigger { min-height: 44px; min-width: 44px; font-size: 11px; }

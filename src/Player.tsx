@@ -1,5 +1,6 @@
 import {
   Activity,
+  Flag,
   Heart,
   ListMusic,
   MapPinPlus,
@@ -99,6 +100,15 @@ export default function Player({
   const markerBusy = useRef(false);
   const position = useAudioPosition(getMediaElement);
   const coverColors = useCoverColors(current, theme);
+  const canSeek = !!current && Number.isFinite(duration) && duration > 0;
+  const sliderPosition = canSeek ? Math.max(0, Math.min(position, duration)) : 0;
+  const markers = trackMarkers(current);
+  const nextMarkerIndex = markers.findIndex(marker => marker.time > position);
+  const markerIndex = (nextMarkerIndex === -1 ? markers.length : nextMarkerIndex) - 1;
+  const activeMarker = markers[markerIndex];
+  const markerTitle = activeMarker && getMediaElement()?.dataset.trackId === current?.id
+    ? activeMarker.title?.trim() || `${markerIndex + 1}번 마커`
+    : undefined;
   return (
     <>
       {youtube && current?.source === "youtube" && (
@@ -149,6 +159,9 @@ export default function Player({
             <span>
               {current?.artist || "좋아하는 음악으로 하루를 채워 보세요"}
             </span>
+            {markerTitle && <span className="player-current-marker" title={markerTitle}>
+              <Flag aria-hidden="true" />{markerTitle}
+            </span>}
           </div>
           {current && libraryActions && (
             <IconButton
@@ -244,7 +257,7 @@ export default function Player({
               }}
               trackId={current?.id}
               duration={duration}
-              markers={trackMarkers(current)}
+              markers={markers}
               getPosition={() => getMediaElement()?.currentTime ?? 0}
             />
             {libraryActions && <MarkerControls key={`markers:${current?.id ?? "none"}`} track={current} position={position}
@@ -253,22 +266,25 @@ export default function Player({
               onAdd={onAddMarker} onDelete={onDeleteMarker} onRename={onRenameMarker} />}
             <PlaybackPosition key={`position:${current?.id ?? "none"}`} position={position} duration={duration} disabled={!current}
               getPosition={() => getMediaElement()?.currentTime ?? 0} onSeek={seekTo} />
-            <input
-              aria-label="재생 위치"
-              title="←/→ · 5초 이동"
-              type="range"
-              min="0"
-              max={duration || 1}
-              step="0.1"
-              value={Math.min(position, duration || 1)}
-              onChange={(event) => seekTo(Number(event.target.value))}
-              disabled={!current || !duration}
-              style={
-                {
-                  "--progress": `${duration ? (position / duration) * 100 : 0}%`,
-                } as React.CSSProperties
-              }
-            />
+            <div className="progress-slider">
+              <div className="progress-track" aria-hidden="true">
+                <span className="progress-fill" style={{ width: `${canSeek ? (sliderPosition / duration) * 100 : 0}%` }} />
+                {canSeek && markers.filter(marker => marker.time <= duration).map(marker => (
+                  <span className="progress-marker" key={marker.id} style={{ left: `${(marker.time / duration) * 100}%` }} />
+                ))}
+              </div>
+              <input
+                aria-label="재생 위치"
+                title="←/→ · 5초 이동"
+                type="range"
+                min="0"
+                max={canSeek ? duration : 1}
+                step="0.1"
+                value={sliderPosition}
+                onChange={(event) => seekTo(Number(event.target.value))}
+                disabled={!canSeek}
+              />
+            </div>
             <span>{formatTime(duration)}</span>
           </div>
         </div>
