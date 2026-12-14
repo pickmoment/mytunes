@@ -18,8 +18,8 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
-import type { Track } from "./types";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import type { Track, TrackMarker } from "./types";
 import type { ThemeId } from "./theme";
 import type { Playback } from "./usePlayback";
 import { useAudioPosition } from "./useAudioPosition";
@@ -35,6 +35,55 @@ import PlayerWaveform from "./PlayerWaveform";
 import LocalFileAccessDialog from "./LocalFileAccessDialog";
 import type { YouTubePlayerControls } from "./YouTubePlayer";
 const YouTubePlayer = lazy(() => import("./YouTubePlayer"));
+
+function markerTitleAt(markers: TrackMarker[], position: number) {
+  const nextIndex = markers.findIndex(marker => marker.time > position);
+  const index = (nextIndex === -1 ? markers.length : nextIndex) - 1;
+  const marker = markers[index];
+  return marker ? marker.title?.trim() || `${index + 1}번 마커` : undefined;
+}
+
+function PlaybackSlider({ trackId, position, duration, markers, onSeek }: {
+  trackId?: string;
+  position: number;
+  duration: number;
+  markers: TrackMarker[];
+  onSeek: (time: number) => void;
+}) {
+  const rail = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
+  const [hover, setHover] = useState<{ trackId: string; fraction: number }>();
+  const canSeek = !!trackId && duration > 0;
+  const sliderPosition = canSeek ? Math.max(0, Math.min(position, duration)) : 0;
+  const hoveredFraction = hover?.trackId === trackId ? hover?.fraction : undefined;
+  const hoverTitle = canSeek && hoveredFraction !== undefined ? markerTitleAt(markers, hoveredFraction * duration) : undefined;
+  const hoverPercent = `${(hoveredFraction ?? 0) * 100}%`;
+  const hidePreview = () => setHover(undefined);
+
+  return <div className="progress-slider"
+    onPointerMove={event => {
+      if (event.pointerType !== "mouse" || event.buttons || !canSeek || !markers.length) return;
+      const bounds = rail.current?.getBoundingClientRect();
+      if (bounds && bounds.width > 0) {
+        const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+        setHover({ trackId, fraction });
+      }
+    }}
+    onPointerDown={hidePreview} onPointerLeave={hidePreview} onPointerCancel={hidePreview}
+  >
+    <div className="progress-track" ref={rail}>
+      <span className="progress-fill" style={{ width: `${canSeek ? (sliderPosition / duration) * 100 : 0}%` }} />
+      {canSeek && markers.filter(marker => marker.time <= duration).map(marker => (
+        <span className="progress-marker" key={marker.id} style={{ left: `${(marker.time / duration) * 100}%` }} />
+      ))}
+      {hoverTitle && <span id={tooltipId} role="tooltip" className="progress-marker-tooltip"
+        style={{ left: hoverPercent, transform: `translateX(-${hoverPercent})` }}>{hoverTitle}</span>}
+    </div>
+    <input aria-label="재생 위치" aria-describedby={hoverTitle ? tooltipId : undefined}
+      title={hoverTitle ? undefined : "←/→ · 5초 이동"} type="range" min="0" max={canSeek ? duration : 1}
+      step="0.1" value={sliderPosition} onChange={event => onSeek(Number(event.target.value))} disabled={!canSeek} />
+  </div>;
+}
 
 interface PlayerProps {
   playback: Playback;
@@ -103,15 +152,21 @@ export default function Player({
   const position = useAudioPosition(getMediaElement);
   const coverColors = useCoverColors(current, theme);
   const canSeek = !!current && Number.isFinite(duration) && duration > 0;
-  const sliderPosition = canSeek ? Math.max(0, Math.min(position, duration)) : 0;
   const markers = trackMarkers(current);
-  const nextMarkerIndex = markers.findIndex(marker => marker.time > position);
-  const markerIndex = (nextMarkerIndex === -1 ? markers.length : nextMarkerIndex) - 1;
-  const activeMarker = markers[markerIndex];
   const mediaMatchesTrack = !!current && getMediaElement()?.dataset.trackId === current.id;
-  const markerTitle = activeMarker && mediaMatchesTrack
-    ? activeMarker.title?.trim() || `${markerIndex + 1}번 마커`
-    : undefined;
+  const markerTitle = mediaMatchesTrack ? markerTitleAt(markers, position) : undefined;
+  const defaultPageTitle = useRef("");
+  const trackTitle = current?.title.trim();
+  const nowPlayingTitle = trackTitle ? `${markerTitle ? `${markerTitle} · ` : ""}${trackTitle} — mytunes` : undefined;
+  useEffect(() => {
+    const initialTitle = document.title;
+    defaultPageTitle.current = initialTitle;
+    return () => { document.title = initialTitle; };
+  }, []);
+  useEffect(() => {
+    document.title = nowPlayingTitle ?? defaultPageTitle.current;
+  }, [nowPlayingTitle]);
+
   const previousMarker = adjacentMarker(markers, position, -1);
   const followingMarker = adjacentMarker(markers, position, 1);
   const canMoveToMarker = libraryActions && canSeek && mediaMatchesTrack;
@@ -280,25 +335,7 @@ export default function Player({
               onAdd={onAddMarker} onDelete={onDeleteMarker} onRename={onRenameMarker} />}
             <PlaybackPosition key={`position:${current?.id ?? "none"}`} position={position} duration={duration} disabled={!current}
               getPosition={() => getMediaElement()?.currentTime ?? 0} onSeek={seekTo} />
-            <div className="progress-slider">
-              <div className="progress-track" aria-hidden="true">
-                <span className="progress-fill" style={{ width: `${canSeek ? (sliderPosition / duration) * 100 : 0}%` }} />
-                {canSeek && markers.filter(marker => marker.time <= duration).map(marker => (
-                  <span className="progress-marker" key={marker.id} style={{ left: `${(marker.time / duration) * 100}%` }} />
-                ))}
-              </div>
-              <input
-                aria-label="재생 위치"
-                title="←/→ · 5초 이동"
-                type="range"
-                min="0"
-                max={canSeek ? duration : 1}
-                step="0.1"
-                value={sliderPosition}
-                onChange={(event) => seekTo(Number(event.target.value))}
-                disabled={!canSeek}
-              />
-            </div>
+            <PlaybackSlider trackId={current?.id} position={position} duration={canSeek ? duration : 0} markers={markers} onSeek={seekTo} />
             <span>{formatTime(duration)}</span>
           </div>
         </div>

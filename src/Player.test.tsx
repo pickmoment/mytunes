@@ -79,6 +79,37 @@ it("shows the reached marker below the artist and updates it during playback and
   } finally { await cleanup(); }
 });
 
+it("updates the tab title for the current song and marker and restores the app title when playback is cleared", async () => {
+  const originalTitle = document.title;
+  document.title = "mytunes — 내 음악, 나만의 흐름";
+  const { audioRef, render, cleanup } = setupPlayer();
+  const withMarkers = { ...track, markers: [{ id: "intro", time: 10, title: "Intro" }, { id: "verse", time: 30 }] };
+  const move = (position: number, event: string) => act(async () => {
+    const audio = audioRef.current!;
+    audio.dataset.trackId = track.id;
+    audio.currentTime = position;
+    audio.dispatchEvent(new Event(event));
+  });
+  try {
+    await render(withMarkers);
+    expect(document.title).toBe("First — mytunes");
+    await move(10, "timeupdate");
+    expect(document.title).toBe("Intro · First — mytunes");
+    await move(30, "timeupdate");
+    expect(document.title).toBe("2번 마커 · First — mytunes");
+    await move(5, "seeked");
+    expect(document.title).toBe("First — mytunes");
+    await move(30, "seeked");
+    await render({ ...withMarkers, id: "another-track", title: "Next" });
+    expect(document.title).toBe("Next — mytunes");
+    await render();
+    expect(document.title).toBe("mytunes — 내 음악, 나만의 흐름");
+  } finally {
+    await cleanup();
+    document.title = originalTitle;
+  }
+});
+
 it.each([[180, ["0%", "25%", "100%"]], [0, []]] as const)(
   "positions marker ticks on the slider for a playback duration of %s",
   async (duration, positions) => {
@@ -110,6 +141,35 @@ it("uses the same scale for the progress fill and marker ticks", async () => {
     const rail = container.querySelector(".progress-track")!;
     expect(rail.querySelector<HTMLElement>(".progress-fill")?.style.width).toBe("10%");
     expect(rail.querySelector<HTMLElement>(".progress-marker")?.style.left).toBe("10%");
+  } finally { await cleanup(); }
+});
+
+it("previews the marker at the pointer position measured on the visible rail", async () => {
+  const { container, render, cleanup } = setupPlayer(100);
+  const withMarkers = { ...track, markers: [{ id: "intro", time: 20, title: "Intro" }, { id: "verse", time: 60 }] };
+  const tooltip = () => container.querySelector('[role="tooltip"]');
+  try {
+    await render(withMarkers);
+    const rail = container.querySelector<HTMLElement>(".progress-track")!;
+    vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(110, 0, 200, 3));
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="재생 위치"]')!;
+    const hover = (clientX: number, pointerType = "mouse") => act(async () => {
+      input.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType, clientX }));
+    });
+    await hover(149);
+    expect(tooltip()).toBeNull();
+    await hover(150, "touch");
+    expect(tooltip()).toBeNull();
+    await hover(150);
+    expect(tooltip()?.textContent).toBe("Intro");
+    expect(input.getAttribute("aria-describedby")).toBe(tooltip()?.id);
+    await hover(230);
+    expect(tooltip()?.textContent).toBe("2번 마커");
+    await act(async () => input.dispatchEvent(new PointerEvent("pointerout", { bubbles: true })));
+    expect(tooltip()).toBeNull();
+    await hover(150);
+    await render({ ...withMarkers, id: "another-track" });
+    expect(tooltip()).toBeNull();
   } finally { await cleanup(); }
 });
 
