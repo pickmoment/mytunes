@@ -97,26 +97,67 @@ it("imports plain timestamp lines with an unknown duration and preserves the dra
   expect(markerNames()).toEqual(["첫 곡", "Last Song (ft. Guest)"]);
 });
 
-it("imports numbered YouTube titles before their timestamps and removes the list numbering", async () => {
+const numberedSongs = [
+  ["00:01", "꿈꾸던 어른이 되었나요? - 머무르"],
+  ["03:28", "연애의 조건 - 베스티"],
+  ["06:41", "체포하겠어 - 아일릿(ILLIT)"],
+  ["09:44", "With - RESCENE(리센느)"],
+  ["12:56", "NEON - A2O & A2O"],
+  ["16:23", "혼자하는 사랑 - 조현아(어반자카파)"],
+  ["20:41", "Rush rush(Korean ver.) - VIBY"],
+  ["23:54", "NAGARI - KEYVITUP"],
+  ["26:34", "삐그덕(Feat. 아이유) - Crush"],
+  ["29:35", "기립(GiiiRIP)  - BIGBANG(빅뱅)"],
+  ["32:19", "백화요란 - RESCENE(리센느)"],
+  ["35:50", "LOVE ATTACK -  RESCENE(리센느)"],
+  ["38:52", "만찬가 - 태연(TAEYEON)"],
+  ["42:31", "사쿠란보 - YENA(최예나)"],
+  ["46:24", "이 별로부터 - 아이유(IU)"],
+  ["50:09", "Angel Bite - 투모로우바이투게더"],
+  ["52:43", "첫눈 - EXO"],
+  ["56:10", "Unspecial - 태연"],
+  ["59:28", "Lowkey - PLAVE & RIIZE"],
+  ["1:02:36", "손님 - AKMU(악뮤)"],
+  ["1:05:59", "Sweet Dreams - 투모로우바이투게더"],
+  ["1:09:05", "Looks Can Kill - IVE(아이브)"],
+  ["1:12:21", "긴 소원(Birthday Wish) - NMIXX(엔믹스)"],
+  ["1:15:41", "캐치 캐치 - 예나(YENA)"],
+  ["1:18:41", "REBELS - 이세계아이돌"],
+  ["1:21:32", "LEMONADE - aespa"],
+  ["1:24:37", "갑자기 - 아이오아이(I.O.I)"],
+  ["1:27:55", "REDRED - CORTIS(코르티스)"],
+  ["1:30:37", "오로지 그대 - 다비치"],
+  ["1:34:40", "BiiiG - BIGBANG(빅뱅)"],
+  ["1:37:25", "거리 - 어반자카파"],
+  ["1:41:36", "사랑일지도 몰라 - 이민혁, 보라미유"],
+  ["1:45:36", "손을 잡아줘요 - 이하이"],
+  ["1:48:57", "그날처럼 - Jin"],
+  ["1:51:56", "그대 잠시 내게 - 이무진"],
+  ["1:56:03", "morae - kennytheking(케니더킹)"],
+  ["1:58:26", "When We're together - Shorelle"],
+  ["2:03:14", "I Miss You - 송유진"],
+  ["2:06:27", "처음처림 - Nia"],
+  ["2:09:53", "너라는 계절 - 스무살"],
+  ["2:12:35", "푸르른 계절도 내겐 의미 없어요 - 정승환"],
+  ["2:17:54", "나는 너라서 - 백호"],
+];
+
+it.each(["markdown", "plain inline", "plain lines"])("imports all numbered songs from a %s list", async format => {
   await render({ ...track, duration: 8300 });
-  const text = [
-    String.raw`1\. 꿈꾸던 어른이 되었나요? - 머무르  [00:01](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=1s)`,
-    String.raw`2. 연애의 조건 - 베스티 [03:28](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=208s)`,
-    String.raw`19. Lowkey - PLAVE & RIIZE [59:28](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=3568s)`,
-    String.raw`22. Looks Can Kill - IVE(아이브) [1:09:05](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=4145s\&pp=extra)`,
-    String.raw`42. 나는 너라서 - 백호 [2:17:54](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=8274s)`,
-  ].join("  ");
+  const text = numberedSongs.map(([clock, title], index) => {
+    const seconds = clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+    const number = format === "markdown" && index === 0 ? String.raw`1\.` : `${index + 1}.`;
+    const timestamp = format === "markdown"
+      ? String.raw`[${clock}](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=${seconds}s${index === 21 ? "\\&pp=extra" : ""})`
+      : clock;
+    return `${number} ${title} ${timestamp}`;
+  }).join(format === "markdown" ? "  " : format === "plain lines" ? "\n" : " ");
 
   await extract(text);
 
-  expect(markerNames()).toEqual([
-    "꿈꾸던 어른이 되었나요? - 머무르",
-    "연애의 조건 - 베스티",
-    "Lowkey - PLAVE & RIIZE",
-    "Looks Can Kill - IVE(아이브)",
-    "나는 너라서 - 백호",
-  ]);
+  expect(notify).toHaveBeenLastCalledWith("마커 42개를 편집 목록에 추가했어요.");
+  expect(markerNames()).toEqual(numberedSongs.map(([, title]) => title));
   expect([...container.querySelectorAll<HTMLInputElement>('input[aria-label$="번 마커 시간"]')].map(input => input.value))
-    .toEqual(["00:00:01", "00:03:28", "00:59:28", "01:09:05", "02:17:54"]);
+    .toEqual(numberedSongs.map(([clock]) => clock.length === 5 ? `00:${clock}` : `0${clock}`));
   expect(container.querySelector("textarea")).toBeNull();
 });

@@ -55,23 +55,36 @@ export function addTrackMarker(track: Track, time: number): TrackMarker[] {
 }
 
 export function importMarkerText(track: Pick<Track, "duration">, markers: TrackMarker[], text: string): TrackMarker[] {
-  // Bracketed timestamps can appear anywhere. Bare timestamps begin a line or follow a wide gap.
-  const timestamps = /\[[ \t]*(\d+(?::\d+){1,2}(?:\.\d+)?)[ \t]*\](?:\([^\s)]+\))?|(?:^[ \t]*(?:[-*•][ \t]+)?|(?<![ \t])[ \t]{2,})(\d+(?::\d+){1,2}(?:\.\d+)?)(?=[ \t]+|$)/gm;
-  const matches = [...text.matchAll(timestamps)];
+  const clock = String.raw`\d+(?::\d+){1,2}(?:\.\d+)?`;
+  const entryNumber = String.raw`\d+\\?\.[^\S\r\n]+`;
+  const timestamps = new RegExp([
+    String.raw`\[[ \t]*(${clock})[ \t]*\](?:\([^\s)]+\))?`,
+    String.raw`(?:^[ \t]*(?:[-*•][ \t]+)?|(?<![ \t])[ \t]{2,})(${clock})(?=[ \t]+|$)`,
+    // A plain timestamp can end a numbered entry on the same line or before a line break.
+    String.raw`(?<=\s)(?<trailingTime>${clock})(?=[^\S\r\n]*$|\s+${entryNumber})`,
+  ].join("|"), "gm");
+  const candidates = [...text.matchAll(timestamps)];
+  const conventionalMatches = candidates.filter(match => match.groups?.trailingTime === undefined);
+
+  const numberedTitle = new RegExp(String.raw`(?:^|[\r\n])[^\S\r\n]*${entryNumber}([^\r\n]+)$`);
+  function readNumberedTitles(matches: typeof candidates) {
+    return matches.map((match, index) => {
+      const previous = matches[index - 1];
+      const before = text.slice(previous ? previous.index + previous[0].length : 0, match.index).trim();
+      return before.match(numberedTitle)?.[1];
+    });
+  }
+  // Only use trailing plain timestamps when every candidate follows a numbered title.
+  const candidateTitles = readNumberedTitles(candidates);
+  const matches = candidateTitles.every(title => title !== undefined) ? candidates : conventionalMatches;
+  const numberedTitles = matches === candidates ? candidateTitles : readNumberedTitles(matches);
+  const titlesBeforeTimestamps = numberedTitles.every(title => title !== undefined);
   if (!matches.length) throw new MarkerError("텍스트에서 분:초 또는 시:분:초 형식의 시간을 찾지 못했어요.");
   if (matches.length > MAX_MARKERS) throw new MarkerError(`한 번에 마커 ${MAX_MARKERS}개까지 가져올 수 있어요.`);
 
-  const numberedTitles = matches.map((match, index) => {
-    const previous = matches[index - 1];
-    const before = text.slice(previous ? previous.index + previous[0].length : 0, match.index).trim();
-    return before.match(/(?:^|[\r\n])[ \t]*\d+\\?\.[ \t]+([^\r\n]+)$/)?.[1];
-  });
-  // Every timestamp needs a preceding numbered title to identify a title-first list.
-  const titlesBeforeTimestamps = numberedTitles.every(title => title !== undefined);
-
   const combined = [...markers];
   for (const [index, match] of matches.entries()) {
-    const time = parseVideoTime(match[1] ?? match[2]);
+    const time = parseVideoTime(match[1] ?? match[2] ?? match.groups?.trailingTime ?? "");
     if (time === undefined || (track.duration > 0 && time > track.duration))
       throw new MarkerError(`텍스트의 ${index + 1}번째 시간을 곡 길이 안에서 입력해 주세요.`);
     if (combined.some(marker => Math.abs(marker.time - time) < POSITION_EPSILON)) continue;
