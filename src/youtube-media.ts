@@ -44,6 +44,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
   private level = 0.7;
   private silent = false;
   private rate = 1;
+  private requestedRate = 1;
   private endEmitted = false;
   private invalidRange = false;
   private loadingVideo?: string;
@@ -95,8 +96,11 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     else this.player?.unMute();
   }
   get playbackRate() { return this.rate; }
+  get requestedPlaybackRate() { return this.requestedRate; }
   set playbackRate(value: number) {
     this.completion.reset();
+    const previous = this.rate;
+    this.requestedRate = value;
     this.rate = value;
     // YouTube accepts a discrete set of speeds, which varies by video.
     if (this.player && !this.loadingVideo) {
@@ -104,8 +108,8 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
       const nearest = rates.reduce((a, b) => Math.abs(b - value) < Math.abs(a - value) ? b : a, 1);
       this.rate = nearest;
       this.player.setPlaybackRate(nearest);
-      if (nearest !== value) this.emit("ratechange");
     }
+    if (this.rate !== previous) this.emit("ratechange");
   }
   async play() {
     if (this.ended) this.currentTime = 0;
@@ -133,7 +137,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
       else player.cueVideoById(options);
       return;
     }
-    this.playbackRate = this.rate;
+    this.playbackRate = this.requestedRate;
     if (this.start || this.time) {
       if (this.wantsPlay) this.currentTime = this.time;
       else this.seeking = { time: this.start + this.time, at: Infinity };
@@ -222,7 +226,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
         state = 2;
       } else if (this.wantsPlay && state === 5) this.player.playVideo();
     }
-    if (this.pendingLoadRate && (state === 1 || state === 5)) { this.pendingLoadRate = false; this.playbackRate = this.rate; }
+    if (this.pendingLoadRate && (state === 1 || state === 5)) { this.pendingLoadRate = false; this.playbackRate = this.requestedRate; }
     if (this.endEmitted) {
       // Queue/repeat controls explicitly seek or call play() to restart.
       // Ignore the iframe's own automatic replay after we have finished.
@@ -258,9 +262,11 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     else if (state === 2 || state === -1 || state === 5) this.emit("pause");
   }
   changeRate() {
-    if (!this.player) return;
+    if (!this.player || this.loadingVideo || !this.ownsPlayer()) return;
     this.completion.reset();
-    this.rate = this.player.getPlaybackRate();
+    const rate = this.player.getPlaybackRate();
+    if (rate === this.rate) return;
+    this.rate = this.requestedRate = rate;
     this.emit("ratechange");
   }
   fail(message: string) {

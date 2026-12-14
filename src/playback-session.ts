@@ -6,7 +6,9 @@ export interface PlaybackSession {
   position: number;
   volume: number;
   muted: boolean;
+  // The legacy shared rate is now the music-library preference.
   playbackRate: number;
+  channelPlaybackRate?: number;
   shuffle: boolean;
   repeat: 0 | 1 | 2;
   counted: boolean;
@@ -17,6 +19,7 @@ export function readPlaybackSession(): PlaybackSession | undefined {
     const saved = JSON.parse(localStorage.getItem(PLAYBACK_SESSION_KEY) || "null");
     if (!saved || saved.version !== 1) return;
     const number = (value: unknown, fallback: number, min: number, max: number) => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : fallback;
+    const playbackRate = number(saved.playbackRate, 1, 0.25, 4);
     return {
       version: 1,
       currentId: typeof saved.currentId === "string" ? saved.currentId : undefined,
@@ -24,7 +27,8 @@ export function readPlaybackSession(): PlaybackSession | undefined {
       position: number(saved.position, 0, 0, Number.MAX_SAFE_INTEGER),
       volume: number(saved.volume, 0.7, 0, 1),
       muted: saved.muted === true,
-      playbackRate: number(saved.playbackRate, 1, 0.25, 4),
+      playbackRate,
+      channelPlaybackRate: number(saved.channelPlaybackRate, playbackRate, 0.25, 4),
       shuffle: saved.shuffle === true,
       repeat: saved.repeat === 1 || saved.repeat === 2 ? saved.repeat : 0,
       counted: saved.counted === true,

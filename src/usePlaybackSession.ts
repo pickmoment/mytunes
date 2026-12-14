@@ -7,7 +7,7 @@ import type { PlaybackMedia } from "./youtube-media";
 import { readTrackProgress, RESUME_MIN_DURATION, TRACK_PROGRESS_KEY, writeTrackProgress } from "./track-progress";
 
 export type ResumeOptions = { position: number; counted: boolean };
-type SessionState = Pick<PlaybackSession, "currentId" | "queue" | "volume" | "muted" | "playbackRate" | "shuffle" | "repeat">;
+type SessionState = Pick<PlaybackSession, "currentId" | "queue" | "volume" | "muted" | "playbackRate" | "channelPlaybackRate" | "shuffle" | "repeat">;
 interface PlaybackSessionOptions {
   ready: boolean;
   savedSession: PlaybackSession | undefined;
@@ -141,7 +141,7 @@ export function usePlaybackSession({
   }, [ready, savedSession, tracksRef, setQueue]);
   useEffect(() => {
     saveCheckpoint(true);
-  }, [state.currentId, state.queue, state.volume, state.muted, state.playbackRate, state.shuffle, state.repeat, getMedia, saveCheckpoint]);
+  }, [state.currentId, state.queue, state.volume, state.muted, state.playbackRate, state.channelPlaybackRate, state.shuffle, state.repeat, getMedia, saveCheckpoint]);
   useEffect(() => {
     const save = () => saveCheckpoint(true);
     window.addEventListener("pagehide", save);

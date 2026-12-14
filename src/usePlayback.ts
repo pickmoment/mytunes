@@ -6,6 +6,7 @@ import { storage } from "./storage";
 import { YouTubeMedia } from "./youtube-media";
 import type { PlaybackMedia } from "./youtube-media";
 import { youtubeVideoId } from "./youtube";
+import { isChannelTrack } from "./youtube-channels";
 import { readPlaybackSession } from "./playback-session";
 import { usePlaybackSession } from "./usePlaybackSession";
 import type { ResumeOptions } from "./usePlaybackSession";
@@ -39,7 +40,12 @@ export function usePlayback({
   const [currentId, setCurrentId] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const [localFileAccess, setLocalFileAccess] = useState<{ error: LocalFileAccessError; trackId: string; resume?: ResumeOptions }>();
-  const [playbackRate, setPlaybackRate] = useState(savedSession?.playbackRate ?? 1);
+  const [rates, setRates] = useState(() => ({
+    music: savedSession?.playbackRate ?? 1,
+    channel: savedSession?.channelPlaybackRate ?? savedSession?.playbackRate ?? 1,
+  }));
+  const ratesRef = useRef(rates);
+  const [videoRate, setVideoRate] = useState<{ media: YouTubeMedia; rate: number }>();
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(savedSession?.volume ?? 0.7);
   const [muted, setMuted] = useState(savedSession?.muted ?? false);
@@ -54,6 +60,25 @@ export function usePlayback({
   const youtubeRef = useRef<YouTubeMedia | null>(null);
   const getMedia = useCallback((): PlaybackMedia | null => youtubeRef.current ?? audioRef.current, []);
   const getMediaElement = useCallback((): PlaybackMedia | null => youtubeRef.current ?? audioRef.current, [youtube]);
+  const currentTrack = tracksRef.current.find(track => track.id === currentId);
+  const appliedVideoRate = videoRate && videoRate.media === youtube?.media ? videoRate.rate : youtube?.media.playbackRate;
+  const playbackRate = appliedVideoRate ?? rates[isChannelTrack(currentTrack) ? "channel" : "music"];
+  const rememberPlaybackRate = useCallback((track: Track | undefined, rate: number) => {
+    const group = isChannelTrack(track) ? "channel" : "music";
+    if (ratesRef.current[group] === rate) return;
+    const next = { ...ratesRef.current, [group]: rate };
+    ratesRef.current = next;
+    setRates(next);
+  }, []);
+  function setPlaybackRate(rate: number) {
+    const media = getMedia();
+    const loadedId = media?.dataset.trackId;
+    const track = loadedId ? tracksRef.current.find(track => track.id === loadedId) : currentTrack;
+    rememberPlaybackRate(track, rate);
+    if (!media || !loadedId) return;
+    if (media === audioRef.current) audioRef.current.defaultPlaybackRate = rate;
+    media.playbackRate = rate;
+  }
   const playRequest = useRef(0);
   const navigationTarget = useRef<string | undefined>(undefined);
   const playbackCounted = useRef(false);
@@ -61,7 +86,7 @@ export function usePlayback({
   const getAudioElement = useCallback(() => audioRef.current, []);
   const { restored, pendingSeek, saveCheckpoint, applyPendingSeek, getResumePosition, getSavedPositionCount, clearPlaybackPositions, resumePositionSaving } = usePlaybackSession({
     ready, savedSession, tracksRef, audioRef, getMedia: getMediaElement, playbackCounted, setQueue, startTrack,
-    state: { currentId, queue, volume, muted, playbackRate, shuffle, repeat },
+    state: { currentId, queue, volume, muted, playbackRate: rates.music, channelPlaybackRate: rates.channel, shuffle, repeat },
   });
   const { sleepDeadline, sleepSeconds, sleepPausedRef, setSleepTimer } = useSleepTimer(
     getMedia, () => setPlaying(false), notify,
@@ -76,11 +101,6 @@ export function usePlayback({
       media.muted = muted;
     }
   }, [volume, muted, youtube]);
-  useEffect(() => {
-    const media = getMedia();
-    if (media) media.playbackRate = playbackRate;
-    if (audioRef.current) audioRef.current.preservesPitch = true;
-  }, [playbackRate, youtube]);
   useEffect(() => {
     const audio = audioRef.current;
     return () => {
@@ -139,7 +159,7 @@ export function usePlayback({
       const media = new YouTubeMedia(id, track.youtubeStart, track.youtubeEnd);
       media.volume = volume;
       media.muted = muted;
-      media.playbackRate = playbackRate;
+      media.playbackRate = ratesRef.current[isChannelTrack(track) ? "channel" : "music"];
       if (resume) media.pause();
       if (position) media.currentTime = position;
       youtubeRef.current = media;
@@ -184,11 +204,12 @@ export function usePlayback({
     setDuration(track.duration);
     playbackCounted.current = resume?.counted ?? false;
     audio.dataset.trackId = id;
+    const rate = ratesRef.current.music;
+    audio.defaultPlaybackRate = rate;
     audio.src = source;
     audio.load();
     if (resume || position > 0) pendingSeek.current = { id, position, longTrackOnly: !resume };
-    audio.defaultPlaybackRate = playbackRate;
-    audio.playbackRate = playbackRate;
+    audio.playbackRate = rate;
     audio.preservesPitch = true;
     if (resume) {
       try { audio.currentTime = position; } catch { /* Retry when metadata arrives. */ }
@@ -411,6 +432,12 @@ export function usePlayback({
   useEffect(() => {
     const media = youtube?.media;
     if (!media) return;
+    const updateRate = () => {
+      const rate = media.playbackRate;
+      setVideoRate(previous => previous?.media === media && previous.rate === rate ? previous : { media, rate });
+      const track = tracksRef.current.find(track => track.id === media.dataset.trackId);
+      if (track) rememberPlaybackRate(track, media.requestedPlaybackRate);
+    };
     const bindings = {
       play: () => latestEvents.current.onPlay(),
       playing: () => latestEvents.current.onPlaying(),
@@ -418,7 +445,7 @@ export function usePlayback({
       ended: () => latestEvents.current.onEnded(),
       durationchange: () => latestEvents.current.onDurationChange(),
       error: () => latestEvents.current.onError(),
-      ratechange: () => setPlaybackRate(media.playbackRate),
+      ratechange: updateRate,
       timeupdate: () => latestEvents.current.onTimeUpdate(),
     };
     const listeners = Object.entries(bindings).map(([name, listener]) => {
@@ -426,8 +453,9 @@ export function usePlayback({
       media.addEventListener(name, guarded);
       return () => media.removeEventListener(name, guarded);
     });
+    if (youtubeRef.current === media) updateRate();
     return () => listeners.forEach((remove) => remove());
-  }, [youtube]);
+  }, [youtube, tracksRef, rememberPlaybackRate]);
   // Native events queued during a switch must not change the video session.
   const audioEvents = {
     onPlay: () => { if (!youtubeRef.current) mediaEvents.onPlay(); },
@@ -441,7 +469,7 @@ export function usePlayback({
     onLoadedMetadata: () => { if (!youtubeRef.current) mediaEvents.onLoadedMetadata(); },
   };
   useMediaSession({
-    track: tracksRef.current.find(track => track.id === currentId),
+    track: currentTrack,
     playing,
     getMedia: getMediaElement,
     getTrack: () => tracksRef.current.find(track => track.id === getMedia()?.dataset.trackId),

@@ -661,6 +661,43 @@ async function reloadWithBookmark(saved: PlaybackSession, isReady = true, strict
   await act(async () => root.render(strict ? <StrictMode><Harness /></StrictMode> : <Harness />));
   configureAudio();
 }
+it("remembers channel and library speeds independently, including a library copy of the same YouTube video", async () => {
+  addVideo();
+  const channel = channelVideoTrack({ id: "M7lc1UVf-VE", title: "Channel video", artist: "Channel", publishedAt: "2026-12-12" });
+  tracksRef.current.push(channel);
+  await act(async () => player.startTrack("one"));
+  await act(async () => player.setPlaybackRate(1.25));
+  expect(player.audioRef.current!.playbackRate).toBe(1.25);
+
+  await act(async () => player.startTrack(channel.id));
+  expect(player.playbackRate).toBe(1);
+  await act(async () => player.setPlaybackRate(1.75));
+  expect(player.youtube!.media.playbackRate).toBe(1.75);
+
+  await act(async () => player.startTrack("video"));
+  expect(player.youtube!.media.playbackRate).toBe(1.25);
+  const api = videoAPI();
+  await act(async () => player.youtube!.media.attach(api));
+  expect(player.playbackRate).toBe(1);
+  expect(readPlaybackSession()).toMatchObject({ playbackRate: 1.25, channelPlaybackRate: 1.75 });
+  await act(async () => player.startTrack("one"));
+  expect(player.audioRef.current!.playbackRate).toBe(1.25);
+
+  await act(async () => player.startTrack("video"));
+  await act(async () => {
+    player.youtube!.media.attach(api);
+    // A speed changed in the YouTube player is also a library preference.
+    player.youtube!.media.changeRate();
+  });
+  expect(readPlaybackSession()).toMatchObject({ playbackRate: 1.5, channelPlaybackRate: 1.75 });
+  await act(async () => player.startTrack(channel.id));
+  const saved = readPlaybackSession()!;
+  await reloadWithBookmark(saved);
+  expect(player.currentId).toBe(channel.id);
+  expect(player.playbackRate).toBe(1.75);
+  await act(async () => player.startTrack("one"));
+  expect(player.audioRef.current!.playbackRate).toBe(1.5);
+});
 it("waits for the library before restoring the track, queue, position and settings without autoplay", async () => {
   await reloadWithBookmark(bookmark(), false);
   expect(player.currentId).toBeUndefined();
