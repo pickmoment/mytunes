@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import {
-  Activity,
   ArrowRight,
   AudioLines,
   Check,
@@ -9,7 +8,6 @@ import {
   ListMusic,
   LoaderCircle,
   Menu,
-  Music2,
   Play,
   Plus,
   Search,
@@ -50,6 +48,7 @@ import BulkTagsDialog from "./BulkTagsDialog";
 import { useLibraryView } from "./useLibraryView";
 import { usePlayerShortcuts } from "./usePlayerShortcuts";
 import LibraryToolbar from "./LibraryToolbar";
+import LibraryHero from "./LibraryHero";
 import SelectionToolbar from "./SelectionToolbar";
 import { useAppDialogs } from "./useAppDialogs";
 import { useTrackDeletion } from "./useTrackDeletion";
@@ -307,23 +306,9 @@ export default function App() {
             searchRef={searchRef}
             fullscreenControl={<FullscreenButton onError={notify} />}
           /></Suspense> : <>
-          <section className="library-intro" aria-label="내 음악 컬렉션">
-            <span className="intro-mark" aria-hidden="true"><AudioLines size={20} /></span>
-            <div className="intro-copy">
-              <span className="intro-eyebrow">MY COLLECTION</span>
-              <h1>내 음악, 나만의 흐름<span>.</span></h1>
-              <div className="intro-metrics" role="group" aria-label="라이브러리 요약">
-                <span><Music2 size={12} /><strong>{visibleTracks.length}</strong>곡</span>
-                <span><Activity size={12} />BPM <strong>{visibleTracks.filter(track => !!track.bpm).length}</strong>곡</span>
-                <span><ListMusic size={12} />목록 <strong>{playlists.length}</strong>개</span>
-              </div>
-            </div>
-            <div className="intro-record-art" aria-hidden="true">
-              <div className="intro-record"><span className="intro-record-label"><AudioLines size={12} /><small>mytunes</small></span></div>
-              <div className="intro-sleeve"><strong>IN YOUR<br />OWN</strong><i>rhythm.</i><span>MYTUNES</span></div>
-            </div>
-            <button className="primary add-main" onClick={() => { setAddTab("file"); setModal("add"); }} disabled={!!busy || !ready}><Plus size={16} />음악 추가</button>
-          </section>
+          <LibraryHero track={current} getMedia={playback.getMediaElement}
+            trackCount={visibleTracks.length} bpmCount={visibleTracks.filter(track => !!track.bpm).length} playlistCount={playlists.length}
+            addDisabled={!!busy || !ready} onAdd={() => { setAddTab("file"); setModal("add"); }} />
           <section className="library-section" aria-label={title}>
             <div className="section-heading">
               <div className="section-title">
