@@ -1,5 +1,7 @@
 import {
   Activity,
+  ChevronLeft,
+  ChevronRight,
   Flag,
   Heart,
   ListMusic,
@@ -28,7 +30,7 @@ import LyricsIcon from "./LyricsIcon";
 import PlaybackSpeed from "./PlaybackSpeed";
 import PlaybackPosition from "./PlaybackPosition";
 import MarkerControls from "./MarkerControls";
-import { trackMarkers } from "./markers";
+import { adjacentMarker, trackMarkers } from "./markers";
 import PlayerWaveform from "./PlayerWaveform";
 import LocalFileAccessDialog from "./LocalFileAccessDialog";
 import type { YouTubePlayerControls } from "./YouTubePlayer";
@@ -106,9 +108,13 @@ export default function Player({
   const nextMarkerIndex = markers.findIndex(marker => marker.time > position);
   const markerIndex = (nextMarkerIndex === -1 ? markers.length : nextMarkerIndex) - 1;
   const activeMarker = markers[markerIndex];
-  const markerTitle = activeMarker && getMediaElement()?.dataset.trackId === current?.id
+  const mediaMatchesTrack = !!current && getMediaElement()?.dataset.trackId === current.id;
+  const markerTitle = activeMarker && mediaMatchesTrack
     ? activeMarker.title?.trim() || `${markerIndex + 1}번 마커`
     : undefined;
+  const previousMarker = adjacentMarker(markers, position, -1);
+  const followingMarker = adjacentMarker(markers, position, 1);
+  const canMoveToMarker = libraryActions && canSeek && mediaMatchesTrack;
   return (
     <>
       {youtube && current?.source === "youtube" && (
@@ -234,13 +240,21 @@ export default function Player({
             >
               {repeat === 2 ? <Repeat1 size={16} /> : <Repeat size={16} />}
             </IconButton>
-            <IconButton label="현재 위치에 마커 추가" title="현재 위치에 마커 추가 · M" className="quick-marker" disabled={!current || !libraryActions || markerSaving} onClick={async () => {
-              const media = getMediaElement();
-              if (!current || media?.dataset.trackId !== current.id || markerBusy.current) return;
-              markerBusy.current = true; setMarkerSaving(true);
-              try { await onAddMarker(current.id, media.currentTime); }
-              finally { markerBusy.current = false; setMarkerSaving(false); }
-            }}><MapPinPlus size={16} /></IconButton>
+            <div className="playback-marker-controls">
+              <IconButton label="현재 위치에 마커 추가" title="현재 위치에 마커 추가 · M" className="quick-marker" disabled={!current || !libraryActions || markerSaving} onClick={async () => {
+                const media = getMediaElement();
+                if (!current || media?.dataset.trackId !== current.id || markerBusy.current) return;
+                markerBusy.current = true; setMarkerSaving(true);
+                try { await onAddMarker(current.id, media.currentTime); }
+                finally { markerBusy.current = false; setMarkerSaving(false); }
+              }}><MapPinPlus size={16} /></IconButton>
+              <div className="quick-marker-navigation" role="group" aria-label="마커 이동">
+                <IconButton label="이전 마커" title="이전 마커 · Z" disabled={!canMoveToMarker || !previousMarker || previousMarker.time > duration}
+                  onClick={() => playback.moveToMarker(-1)}><ChevronLeft size={15} /></IconButton>
+                <IconButton label="다음 마커" title="다음 마커 · X" disabled={!canMoveToMarker || !followingMarker || followingMarker.time > duration}
+                  onClick={() => playback.moveToMarker(1)}><ChevronRight size={15} /></IconButton>
+              </div>
+            </div>
           </div>
           <div className="progress-control">
             <PlaybackSpeed

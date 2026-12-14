@@ -49,6 +49,10 @@
 }
 
 .playback-controls .quick-marker { color: var(--accent-text, var(--accent)); border: 1px solid var(--accent-border); border-radius: 5px; }
+.playback-marker-controls { display: flex; align-items: center; gap: 3px; }
+.quick-marker-navigation { display: flex; align-items: center; }
+.playback-controls .quick-marker-navigation > .icon-button { width: 24px; }
+.quick-marker-navigation > .icon-button:disabled { opacity: 0.35; }
 
 .marker-rename-form { width: 100%; display: flex; align-items: center; gap: 4px; padding: 4px 0; min-width: 0; }
 .marker-rename-form .marker-rename-input { height: 32px; flex: 1; min-width: 0; width: 0; padding: 7px 5px; font-size: 11px; color: var(--text); background: var(--surface-inset); border: 1px solid var(--border-strong); border-radius: 5px; }

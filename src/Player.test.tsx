@@ -20,10 +20,11 @@ function setupPlayer(duration = 180) {
   const container = document.createElement("div");
   const root = createRoot(container);
   const audioRef = createRef<HTMLAudioElement>();
+  const moveToMarker = vi.fn();
   const playback = {
     audioRef, audioEvents: {},
     getAudioElement: () => audioRef.current, getMediaElement: () => audioRef.current,
-    volume: 1, duration, playbackRate: 1, repeat: 0, sleepSeconds: 0,
+    volume: 1, duration, playbackRate: 1, repeat: 0, sleepSeconds: 0, moveToMarker,
   } as unknown as Playback;
   const render = (current?: Track) => act(async () => root.render(<Player
     playback={playback} current={current} theme="dark" hasResults={true} lyricsOpen={false} queueOpen={false}
@@ -32,7 +33,7 @@ function setupPlayer(duration = 180) {
     setLyricsOpen={() => {}} setQueueOpen={() => {}}
   />));
   const cleanup = async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); };
-  return { container, audioRef, render, cleanup };
+  return { container, audioRef, moveToMarker, render, cleanup };
 }
 
 it("keeps one marker trigger and one position control when switching tracks", async () => {
@@ -109,5 +110,40 @@ it("uses the same scale for the progress fill and marker ticks", async () => {
     const rail = container.querySelector(".progress-track")!;
     expect(rail.querySelector<HTMLElement>(".progress-fill")?.style.width).toBe("10%");
     expect(rail.querySelector<HTMLElement>(".progress-marker")?.style.left).toBe("10%");
+  } finally { await cleanup(); }
+});
+
+it("keeps quick marker navigation in place and enables only directions with a reachable marker", async () => {
+  const { container, audioRef, moveToMarker, render, cleanup } = setupPlayer();
+  const withMarkers = { ...track, markers: [{ id: "first", time: 5 }, { id: "last", time: 30 }] };
+  const navigation = () => container.querySelector(".quick-marker-navigation");
+  const jumpTo = (position: number) => act(async () => {
+    const audio = audioRef.current!;
+    audio.dataset.trackId = track.id;
+    audio.currentTime = position;
+    audio.dispatchEvent(new Event("timeupdate"));
+  });
+  try {
+    await render();
+    expect(navigation()?.previousElementSibling?.getAttribute("aria-label")).toBe("현재 위치에 마커 추가");
+    const previous = navigation()!.querySelector<HTMLButtonElement>('[aria-label="이전 마커"]')!;
+    const next = navigation()!.querySelector<HTMLButtonElement>('[aria-label="다음 마커"]')!;
+    expect(previous.disabled).toBe(true);
+    expect(next.disabled).toBe(true);
+    await render(withMarkers);
+    await jumpTo(1);
+    expect(previous.disabled).toBe(true);
+    expect(next.disabled).toBe(false);
+    await act(async () => next.click());
+    expect(moveToMarker).toHaveBeenLastCalledWith(1);
+    await jumpTo(30);
+    expect(previous.disabled).toBe(false);
+    expect(next.disabled).toBe(true);
+    await act(async () => previous.click());
+    expect(moveToMarker).toHaveBeenLastCalledWith(-1);
+    await render(track);
+    expect(navigation()?.firstElementChild).toBe(previous);
+    expect(previous.disabled).toBe(true);
+    expect(next.disabled).toBe(true);
   } finally { await cleanup(); }
 });
