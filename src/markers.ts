@@ -61,6 +61,14 @@ export function importMarkerText(track: Pick<Track, "duration">, markers: TrackM
   if (!matches.length) throw new MarkerError("텍스트에서 분:초 또는 시:분:초 형식의 시간을 찾지 못했어요.");
   if (matches.length > MAX_MARKERS) throw new MarkerError(`한 번에 마커 ${MAX_MARKERS}개까지 가져올 수 있어요.`);
 
+  const numberedTitles = matches.map((match, index) => {
+    const previous = matches[index - 1];
+    const before = text.slice(previous ? previous.index + previous[0].length : 0, match.index).trim();
+    return before.match(/(?:^|[\r\n])[ \t]*\d+\\?\.[ \t]+([^\r\n]+)$/)?.[1];
+  });
+  // Every timestamp needs a preceding numbered title to identify a title-first list.
+  const titlesBeforeTimestamps = numberedTitles.every(title => title !== undefined);
+
   const combined = [...markers];
   for (const [index, match] of matches.entries()) {
     const time = parseVideoTime(match[1] ?? match[2]);
@@ -68,12 +76,14 @@ export function importMarkerText(track: Pick<Track, "duration">, markers: TrackM
       throw new MarkerError(`텍스트의 ${index + 1}번째 시간을 곡 길이 안에서 입력해 주세요.`);
     if (combined.some(marker => Math.abs(marker.time - time) < POSITION_EPSILON)) continue;
 
-    const title = text.slice(match.index + match[0].length, matches[index + 1]?.index).trim()
+    const rawTitle = (titlesBeforeTimestamps ? numberedTitles[index] : undefined)
+      ?? text.slice(match.index + match[0].length, matches[index + 1]?.index);
+    const unlinkedTitle = rawTitle.trim()
       .split(/\r\n?|\n/, 1)[0]
       // YouTube comments can add an inline category heading followed by a custom emoji.
       .replace(/(?<![ \t])[ \t]{2,}[^()[\]\r\n]+\[[^\]\r\n]+\]\(https?:\/\/[^\s)]*\/s\/gaming\/emoji\/[^\s)]*\)$/, "")
-      .replace(/\[([^\]\r\n]+)\]\([^\s)]+\)/g, "$1")
-      .replace(/^[-–—|][ \t]+/, "")
+      .replace(/\[([^\]\r\n]+)\]\([^\s)]+\)/g, "$1");
+    const title = (titlesBeforeTimestamps ? unlinkedTitle : unlinkedTitle.replace(/^[-–—|][ \t]+/, ""))
       .trim()
       .slice(0, MAX_MARKER_TITLE_LENGTH)
       .replace(/[\uD800-\uDBFF]$/, "");

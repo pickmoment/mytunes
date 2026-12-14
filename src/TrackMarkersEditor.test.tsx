@@ -96,3 +96,27 @@ it("imports plain timestamp lines with an unknown duration and preserves the dra
   expect(container.querySelector("textarea")?.value).toContain("0:75");
   expect(markerNames()).toEqual(["첫 곡", "Last Song (ft. Guest)"]);
 });
+
+it("imports numbered YouTube titles before their timestamps and removes the list numbering", async () => {
+  await render({ ...track, duration: 8300 });
+  const text = [
+    String.raw`1\. 꿈꾸던 어른이 되었나요? - 머무르  [00:01](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=1s)`,
+    String.raw`2. 연애의 조건 - 베스티 [03:28](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=208s)`,
+    String.raw`19. Lowkey - PLAVE & RIIZE [59:28](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=3568s)`,
+    String.raw`22. Looks Can Kill - IVE(아이브) [1:09:05](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=4145s\&pp=extra)`,
+    String.raw`42. 나는 너라서 - 백호 [2:17:54](https://www.youtube.com/watch?v=O_YSxlK5gYM\&t=8274s)`,
+  ].join("  ");
+
+  await extract(text);
+
+  expect(markerNames()).toEqual([
+    "꿈꾸던 어른이 되었나요? - 머무르",
+    "연애의 조건 - 베스티",
+    "Lowkey - PLAVE & RIIZE",
+    "Looks Can Kill - IVE(아이브)",
+    "나는 너라서 - 백호",
+  ]);
+  expect([...container.querySelectorAll<HTMLInputElement>('input[aria-label$="번 마커 시간"]')].map(input => input.value))
+    .toEqual(["00:00:01", "00:03:28", "00:59:28", "01:09:05", "02:17:54"]);
+  expect(container.querySelector("textarea")).toBeNull();
+});
