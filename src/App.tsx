@@ -35,6 +35,7 @@ import { IconButton } from "./ui";
 import Player from "./Player";
 import TrackCollection from "./TrackCollection";
 import TrackColumnSettings from "./TrackColumnSettings";
+import FullscreenButton from "./FullscreenButton";
 import { useTrackColumns } from "./useTrackColumns";
 import QueuePanel from "./QueuePanel";
 import Sidebar from "./Sidebar";
@@ -304,6 +305,7 @@ export default function App() {
             currentId={currentId} playing={playing}
             startTrack={startTrack} playResults={playResults}
             searchRef={searchRef}
+            fullscreenControl={<FullscreenButton onError={notify} />}
           /></Suspense> : <>
           <section className="library-intro" aria-label="내 음악 컬렉션">
             <span className="intro-mark" aria-hidden="true"><AudioLines size={20} /></span>
@@ -381,6 +383,7 @@ export default function App() {
                     <LayoutGrid size={16} />
                   </IconButton>
                 </div>
+                <FullscreenButton onError={notify} />
               </div>
             </div>
             <LibraryToolbar

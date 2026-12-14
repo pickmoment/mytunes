@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, ChevronDown, ExternalLink, KeyRound, LayoutGrid, ListMusic, Menu, Play, Plus, RefreshCw, Search, Settings2, Share2, Shuffle, Trash2, Youtube } from "lucide-react";
 import { channelIdentity, channelVideoTrack, loadYouTubeChannels, parseYouTubeChannel, readChannelUploads, saveYouTubeChannels } from "./youtube-channels";
 import type { ChannelVideo, YouTubeChannel } from "./youtube-channels";
@@ -21,7 +21,7 @@ const channelSortOptions: SortOption[] = [
   { value: "artist", asc: "채널명 가나다순", desc: "채널명 역순" },
 ];
 function readKey() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }
-export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onResultsChange, tracksById, layout, setLayout, currentId, playing, startTrack, playResults, searchRef }: {
+export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onResultsChange, tracksById, layout, setLayout, currentId, playing, startTrack, playResults, searchRef, fullscreenControl }: {
   onMenu: () => void;
   menuOpen?: boolean;
   onTracksChange: (tracks: Track[]) => void;
@@ -34,6 +34,7 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
   startTrack: (id: string, ids?: string[]) => Promise<void>;
   playResults: (shuffle?: boolean) => void;
   searchRef?: RefObject<HTMLInputElement | null>;
+  fullscreenControl?: ReactNode;
 }) {
   const [initial] = useState(() => {
     try { return { channels: loadYouTubeChannels(), error: "" }; }
@@ -274,9 +275,12 @@ export default function YouTubeChannels({ onMenu, menuOpen, onTracksChange, onRe
         <button type="button" role="tab" id="channel-recent-tab" aria-selected={!savedOnly} aria-controls="channel-video-results" tabIndex={savedOnly ? -1 : 0} onClick={() => setSavedOnly(false)}>최근 업로드 <span>{videoResults.recent.length}</span></button>
         <button type="button" role="tab" id="channel-saved-tab" aria-selected={savedOnly} aria-controls="channel-video-results" tabIndex={savedOnly ? 0 : -1} onClick={() => setSavedOnly(true)}>저장한 영상 <span>{videoResults.saved.length}</span></button>
       </div>
-      <div className="view-toggle">
-        <IconButton label="목록으로 보기" aria-pressed={layout === "list"} className={layout === "list" ? "selected" : ""} onClick={() => setLayout("list")}><ListMusic size={17} /></IconButton>
-        <IconButton label="격자로 보기" aria-pressed={layout === "grid"} className={layout === "grid" ? "selected" : ""} onClick={() => setLayout("grid")}><LayoutGrid size={16} /></IconButton>
+      <div className="collection-view-controls">
+        <div className="view-toggle">
+          <IconButton label="목록으로 보기" aria-pressed={layout === "list"} className={layout === "list" ? "selected" : ""} onClick={() => setLayout("list")}><ListMusic size={17} /></IconButton>
+          <IconButton label="격자로 보기" aria-pressed={layout === "grid"} className={layout === "grid" ? "selected" : ""} onClick={() => setLayout("grid")}><LayoutGrid size={16} /></IconButton>
+        </div>
+        {fullscreenControl}
       </div>
     </div>
     <div id="channel-video-results" role="tabpanel" aria-labelledby={savedOnly ? "channel-saved-tab" : "channel-recent-tab"}>
