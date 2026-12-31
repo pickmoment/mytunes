@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import {
   AudioLines,
@@ -66,6 +66,16 @@ export default function Sidebar({
   const [playlistDrag, setPlaylistDrag] = useState<PlaylistDrag | null>(null);
   const playlistDragRef = useRef<PlaylistDrag | null>(null);
   const playlistNavRef = useRef<HTMLDivElement>(null);
+  const activePlaylistRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = activePlaylistRef.current;
+    if (!row) return;
+    const reveal = () => row.scrollIntoView({ block: "nearest" });
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [view, open]);
+
   function beginPlaylistDrag(
     event: ReactPointerEvent<HTMLButtonElement>,
     id: string,
@@ -188,6 +198,7 @@ export default function Sidebar({
           playlists.map((p) => (
             <div
               key={p.id}
+              ref={view === p.id ? activePlaylistRef : null}
               data-playlist-id={p.id}
               className={`playlist-nav-row ${view === p.id ? "active" : ""} ${playlistDrag?.id === p.id && playlistDrag.moved ? "is-dragging" : ""} ${playlistDrag?.moved && playlistDrag.targetId === p.id && playlistDrag.id !== p.id ? (playlistDrag.after ? "drop-after" : "drop-before") : ""}`}
             >

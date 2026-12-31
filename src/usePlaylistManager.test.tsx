@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { act, useState } from "react";
+import { act, useState, type FormEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { usePlaylistManager } from "./usePlaylistManager";
+import Sidebar from "./Sidebar";
 import { storage } from "./storage";
 import { AppError } from "./app-errors";
 import type { Playlist, Track } from "./types";
@@ -26,14 +27,18 @@ const noop = () => { };
 const tracksById = new Map<string, Track>([["song", { id: "song" } as Track]]);
 function Harness() {
   const [playlists, setPlaylists] = useState(initial);
+  const [view, changeView] = useState("library");
   const [, setSelectedTrackIds] = useState<string[]>([]);
   lists = playlists;
   manager = usePlaylistManager({
     playlists, setPlaylists, tracksById,
-    setSelectedTrackIds, changeView: noop, closeModal, onOpenComposer: noop,
+    setSelectedTrackIds, changeView, closeModal, onOpenComposer: noop,
     onOpenRename: noop, onDeleted: noop, notify,
   });
-  return null;
+  return <Sidebar open={false} view={view} changeView={changeView} playlists={playlists}
+    tracks={[...tracksById.values()]} ready recentCount={0} mutationBusy={manager.playlistWriteBusy}
+    onCreatePlaylist={noop} openPlaylistRename={manager.openPlaylistRename}
+    persistPlaylistMove={manager.persistPlaylistMove} onAbout={noop} themeName="" onAppearance={noop} />;
 }
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -43,9 +48,27 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.restoreAllMocks();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
+it("reveals the new playlist in the sidebar as soon as selected songs are saved", async () => {
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  await act(async () => manager.openPlaylistComposer(["song"]));
+  await act(async () => {
+    manager.setPlaylistMode("new");
+    manager.setPlaylistName("New mix");
+  });
+  await act(async () => manager.savePlaylist({ preventDefault() {} } as FormEvent));
+
+  const saved = vi.mocked(storage.savePlaylist).mock.calls[0][0];
+  expect(saved.trackIds).toEqual(["song"]);
+  const row = container.querySelector<HTMLElement>(".playlist-nav-row.active");
+  expect(row?.dataset.playlistId).toBe(saved.id);
+  expect(row?.querySelector(".nav-count")?.textContent).toBe("1");
+  expect(scroll.mock.contexts.at(-1)).toBe(row);
+});
+
 it("rolls back a failed reorder and blocks overlapping writes until it finishes", async () => {
   let reject!: (error: Error) => void;
   vi.mocked(storage.savePlaylistOrder).mockReturnValue(new Promise((_, fail) => { reject = fail; }));

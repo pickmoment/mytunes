@@ -10,6 +10,7 @@
   padding: 32px 19px 0;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
 }
 .brand {
   display: flex;
@@ -121,6 +122,7 @@
 .playlist-nav {
   overflow: auto;
   flex: 1;
+  min-height: 52px; /* One 44px row with its vertical margins. */
 }
 .sidebar-bottom {
   margin-top: auto;
@@ -328,5 +330,27 @@
   }
   .sidebar.open {
     visibility: visible;
+  }
+}
+@media (max-height: 820px) {
+  .sidebar {
+    padding-top: 16px;
+  }
+  .workspace-label {
+    margin-block: 8px 16px;
+  }
+  .sidebar nav .nav-item {
+    min-height: 36px;
+    padding-block: 8px;
+  }
+  .playlist-label {
+    margin-top: 16px;
+  }
+  .sidebar-bottom {
+    padding-block: 10px 8px;
+  }
+  .sidebar-appearance,
+  .local-note {
+    margin-bottom: 8px;
   }
 }
