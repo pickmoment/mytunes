@@ -145,78 +145,53 @@ describe("YouTube confirmed completion", () => {
     expect(ended).toHaveBeenCalledOnce();
   });
 
-  it.each([79, 80])("replaces rounded preload metadata %s with the precise content duration and keeps it across a Shorts replay", rounded => {
-    let clock = 0;
-    const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
-    try {
-      const { api, at } = setup();
-      let state = 3, duration = rounded;
-      at(0);
-      api.getDuration = () => duration;
-      api.getPlayerState = () => state;
-      const media = new YouTubeMedia("reported-short");
-      const ended = vi.fn();
-      media.addEventListener("ended", ended);
-      media.attach(api);
-      expect(media.duration).toBe(rounded);
-      duration = 79.101; state = 1;
-      media.changeState(1);
-      expect(media.duration).toBe(79.101);
-      const sample = (time: number, nextState = 1) => {
-        clock += 250; at(time); state = nextState; media.changeState(nextState);
-      };
-      for (let time = 76; time <= 79; time += 0.25) sample(time);
-      expect(ended).not.toHaveBeenCalled();
-      duration = rounded;
-      sample(0, 3);
-      expect(media.duration).toBe(79.101);
-      expect(ended).not.toHaveBeenCalled();
-      duration = 79.101;
-      sample(0.1);
-      expect(ended).not.toHaveBeenCalled();
-      sample(0.35);
-      expect(ended).toHaveBeenCalledOnce();
-    } finally { timer.mockRestore(); }
+  it.each([79, 80])("keeps the precise duration when metadata returns to %s on a Shorts replay", rounded => {
+    const { api, at } = setup();
+    let state = 3, duration = rounded;
+    at(0);
+    api.getDuration = () => duration;
+    api.getPlayerState = () => state;
+    const media = new YouTubeMedia("reported-short");
+    const ended = vi.fn();
+    media.addEventListener("ended", ended);
+    media.attach(api);
+    expect(media.duration).toBe(rounded);
+    duration = 79.101;
+    state = 1;
+    at(79); media.changeState(state);
+    expect(media.duration).toBe(79.101);
+    expect(ended).not.toHaveBeenCalled();
+    duration = rounded;
+    state = 3;
+    at(0); media.changeState(state);
+    expect(media.duration).toBe(79.101);
+    expect(ended).toHaveBeenCalledOnce();
   });
 
-  it("confirms the reported Shorts buffering/replay sequence without an ENDED callback exactly once", () => {
-    let clock = 0;
-    const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
-    try {
-      const { media, api, at, ended } = fullVideo(79.101);
-      let state = 1;
-      api.getPlayerState = () => state;
-      const sample = (time: number, nextState = 1) => {
-        clock += 250; at(time); state = nextState; media.changeState(nextState);
-      };
-      for (let time = 76; time <= 79; time += 0.25) sample(time);
-      expect(ended).not.toHaveBeenCalled();
-      sample(0, 3);
-      sample(0.1);
-      expect(ended).not.toHaveBeenCalled();
-      sample(0.35);
-      expect(ended).toHaveBeenCalledOnce();
-      expect(media.currentTime).toBe(79.101);
-      sample(0.6); media.poll(); media.changeState(0);
-      expect(ended).toHaveBeenCalledOnce();
-      expect(api.pauseVideo).toHaveBeenCalled();
-    } finally { timer.mockRestore(); }
+  it("finishes once at the first buffering reset without waiting for PLAYING or ENDED", () => {
+    const { media, api, at, ended } = fullVideo(79.101);
+    at(79); media.poll();
+    expect(ended).not.toHaveBeenCalled();
+    api.getPlayerState = () => 3;
+    at(0); media.changeState(3);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(media.currentTime).toBe(79.101);
+    expect(api.pauseVideo).toHaveBeenCalled();
+    api.getPlayerState = () => 1;
+    at(0.1); media.changeState(1); media.poll(); media.changeState(0);
+    expect(ended).toHaveBeenCalledOnce();
   });
 
-  it.each(["seek", "pause", "rate", "detach"] as const)("discards natural tail evidence after %s", action => {
-    let clock = 0;
-    const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
-    try {
-      const { media, api, at, ended } = fullVideo(79.101);
-      const sample = (time: number) => { clock += 250; at(time); media.poll(); };
-      for (let time = 76; time <= 79; time += 0.25) sample(time);
-      if (action === "seek") media.currentTime = 0;
-      if (action === "pause") media.pause();
-      if (action === "rate") media.changeRate();
-      if (action === "detach") { media.detach(); api.getVideoData = () => ({ video_id: "aqz-KE-bpKQ" }); }
-      sample(0); sample(0.1); sample(0.35);
-      expect(ended).not.toHaveBeenCalled();
-    } finally { timer.mockRestore(); }
+  it.each(["seek", "pause", "rate", "detach"] as const)("discards the end position after %s", action => {
+    const { media, api, at, ended } = fullVideo(79.101);
+    at(79); media.poll();
+    if (action === "seek") media.currentTime = 0;
+    if (action === "pause") media.pause();
+    if (action === "rate") media.changeRate();
+    if (action === "detach") { media.detach(); api.getVideoData = () => ({ video_id: "aqz-KE-bpKQ" }); }
+    at(0); media.poll();
+    at(0.35); media.poll();
+    expect(ended).not.toHaveBeenCalled();
   });
 
   it("waits for ENDED even when the sampled clock reaches the duration", () => {
@@ -229,13 +204,13 @@ describe("YouTube confirmed completion", () => {
     expect(media.ended).toBe(true);
   });
 
-  it("does not treat a near-end iframe seek or clock wrap as completion", () => {
+  it("finishes on a direct end-to-start jump while the iframe stays in PLAYING", () => {
     const { media, at, ended } = fullVideo();
     at(75.8); media.poll();
-    at(0.1); media.changeState(1); media.poll(); media.changeState(0);
-    expect(ended).not.toHaveBeenCalled();
-    expect(media.currentTime).toBe(0.1);
-    expect(media.ended).toBe(false);
+    at(0.1); media.poll();
+    expect(ended).toHaveBeenCalledOnce();
+    expect(media.currentTime).toBe(76);
+    expect(media.ended).toBe(true);
   });
 
   it("allows explicit replay after confirmed completion", async () => {

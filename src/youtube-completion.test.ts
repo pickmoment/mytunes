@@ -1,102 +1,57 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { YouTubeCompletion } from "./youtube-completion";
 
-let clock: number;
-beforeEach(() => { clock = 0; vi.spyOn(performance, "now").mockImplementation(() => clock); });
-afterEach(() => vi.restoreAllMocks());
-
-function setup(rate = 2, duration = 79.101) {
+it.each([0.5, 1, 1.5, 2])("recognizes a Shorts replay at %s× on the first reset sample", rate => {
   const completion = new YouTubeCompletion();
-  const at = (time: number, state = 1, milliseconds = 250, length = duration) => {
-    clock += milliseconds;
-    return completion.observe(time, length, rate, state);
-  };
-  const tail = () => {
-    const step = rate * 0.25;
-    for (let elapsed = 0; elapsed < 3; elapsed += step) expect(at(duration - 0.1 - 3 + elapsed)).toBe(false);
-    expect(at(duration - 0.1)).toBe(false);
-  };
-  return { completion, at, tail };
-}
-
-it.each([0.5, 1, 1.5, 2])("confirms a natural Shorts replay at %s× only after the restarted clock progresses", rate => {
-  const { at, tail } = setup(rate);
-  tail();
-  expect(at(0, 3)).toBe(false);
-  expect(at(0.1, 1, 250)).toBe(false);
-  expect(at(0.1 + rate * 0.25)).toBe(true);
-  expect(at(0.1 + rate * 0.5)).toBe(false);
+  expect(completion.observe(78.2, 79.101, rate, 1)).toBe(false);
+  expect(completion.observe(0, 79.101, rate, 3)).toBe(true);
+  expect(completion.observe(0.1, 79.101, rate, 1)).toBe(false);
 });
 
-it("never completes because the clock reaches or stalls at the end", () => {
-  const { at, tail } = setup();
-  tail();
-  for (let i = 0; i < 12; i++) expect(at(79.101)).toBe(false);
+it("accepts both one-second boundaries, even with buffering at the tail", () => {
+  const completion = new YouTubeCompletion();
+  expect(completion.observe(79, 80, 1, 1)).toBe(false);
+  expect(completion.observe(79, 80, 1, 3)).toBe(false);
+  expect(completion.observe(1, 80, 1, 1)).toBe(true);
 });
 
-it("confirms a complete replay when the precise duration is unavailable and metadata stays rounded", () => {
-  const { at } = setup(1, 80);
-  for (let time = 76; time <= 79; time += 0.25) expect(at(time)).toBe(false);
-  expect(at(0, 3, 150)).toBe(false);
-  expect(at(0.1)).toBe(false);
-  expect(at(0.35)).toBe(true);
+it.each([
+  [78.99, 0], [79.9, 1.01], [80, 80], [80, 79.9], [20, 0],
+])("does not finish on a clock change from %s to %s outside the replay pattern", (from, to) => {
+  const completion = new YouTubeCompletion();
+  expect(completion.observe(from, 80, 1, 1)).toBe(false);
+  expect(completion.observe(to, 80, 1, 1)).toBe(false);
 });
 
-it("rejects a sudden near-end seek followed by a reset", () => {
-  const { at } = setup();
-  at(20); at(78.9);
-  expect(at(0, 3)).toBe(false);
-  expect(at(0.4)).toBe(false);
-  expect(at(0.9)).toBe(false);
-});
-
-it("requires enough real time to have reached the end before the reset", () => {
-  const { at } = setup();
-  for (const time of [75, 75.5, 76, 76.5, 77, 77.5, 78, 78.5]) at(time);
-  expect(at(0, 3, 100)).toBe(false);
-  expect(at(0.3)).toBe(false);
-  expect(at(0.8)).toBe(false);
-});
-
-it("rejects buffering near the end that returns to the unfinished position", () => {
-  const { at, tail } = setup();
-  tail();
-  expect(at(0, 3)).toBe(false);
-  expect(at(78.9)).toBe(false);
-  expect(at(79.101)).toBe(false);
-});
-
-it.each([2, -1, 5])("discards a replay candidate after player state %s", state => {
-  const { at, tail } = setup();
-  tail(); at(0, 3);
-  expect(at(0, state)).toBe(false);
-  expect(at(0.3)).toBe(false);
-  expect(at(0.8)).toBe(false);
-});
-
-it.each([NaN, Infinity, -1, 500])("discards an invalid clock sample %s", time => {
-  const { at, tail } = setup();
-  tail();
-  expect(at(time)).toBe(false);
-  expect(at(0, 3)).toBe(false);
-  expect(at(0.3)).toBe(false);
-  expect(at(0.8)).toBe(false);
-});
-
-it("discards evidence on an app seek, source change, long sampling gap or duration change", () => {
-  for (const interrupt of ["reset", "gap", "duration"] as const) {
-    const { completion, at, tail } = setup();
-    tail();
-    if (interrupt === "reset") completion.reset();
-    expect(at(0, 3, interrupt === "gap" ? 3000 : 250, interrupt === "duration" ? 80 : 79.101)).toBe(false);
-    expect(at(0.3)).toBe(false);
-    expect(at(0.8)).toBe(false);
+it("keeps the start and end distinct for subsecond clips", () => {
+  const completion = new YouTubeCompletion();
+  for (const time of [0, 0.2, 0.4, 0.7, 0.8, 0.8]) {
+    expect(completion.observe(time, 0.8, 1, 1)).toBe(false);
   }
+  expect(completion.observe(0, 0.8, 1, 1)).toBe(true);
 });
 
-it("expires a reset that does not promptly resume normal playback", () => {
-  const { at, tail } = setup();
-  tail(); at(0, 3);
-  expect(at(0.3, 1, 2500)).toBe(false);
-  expect(at(0.8)).toBe(false);
+it.each([2, -1, 5, 0])("discards the previous position on player state %s", state => {
+  const completion = new YouTubeCompletion();
+  completion.observe(79.9, 80, 1, 1);
+  expect(completion.observe(0, 80, 1, state)).toBe(false);
+  expect(completion.observe(0.3, 80, 1, 1)).toBe(false);
+});
+
+it.each([NaN, Infinity, -1, 500, 20])("discards the end position after a sample of %s", time => {
+  const completion = new YouTubeCompletion();
+  completion.observe(79.9, 80, 1, 1);
+  expect(completion.observe(time, 80, 1, 1)).toBe(false);
+  expect(completion.observe(0, 80, 1, 3)).toBe(false);
+});
+
+it("does not carry the end position across a reset, duration change or rate change", () => {
+  const completion = new YouTubeCompletion();
+  completion.observe(79, 80, 1, 1);
+  completion.reset();
+  expect(completion.observe(0, 80, 1, 1)).toBe(false);
+  completion.observe(79, 80, 1, 1);
+  expect(completion.observe(0, 79.101, 1, 1)).toBe(false);
+  completion.observe(79, 80, 1, 1);
+  expect(completion.observe(0, 80, 2, 1)).toBe(false);
 });

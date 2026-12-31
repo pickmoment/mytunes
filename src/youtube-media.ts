@@ -196,7 +196,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     this.time = Math.max(0, Math.min(absoluteTime - this.start, this.length || Infinity));
     this.emit("timeupdate");
     // A clock threshold alone never ends a full video. Segments have an
-    // explicit boundary; full videos need ENDED or a confirmed natural replay.
+    // explicit boundary; full videos need ENDED or an end-to-start jump.
     if (this.stop !== undefined && absoluteTime >= this.stop && playing) this.finish();
   }
   private finish() {
@@ -238,7 +238,7 @@ export class YouTubeMedia extends EventTarget implements PlaybackMedia {
     if (state === 0) {
       const time = this.player?.getCurrentTime();
       // Ignore late/advertisement ENDED notifications in the middle of the
-      // content. Never advance a full video because its clock merely wrapped.
+      // content. Automatic replays are detected separately in poll().
       if (!Number.isFinite(time) || this.length <= 0) return;
       const end = this.start + this.length;
       const atEnd = time! >= end - 0.5 && time! <= end + 1;
