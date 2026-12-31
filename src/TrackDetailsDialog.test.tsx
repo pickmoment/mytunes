@@ -237,7 +237,8 @@ it.each(["linked", "plain"])("registers an unnumbered OST list with %s timestamp
   }));
 });
 
-it("converts and saves 500 markers as segment rows while loading marker choices on demand", async () => {
+// Rendering the full 500-row editor can exceed Vitest's 5s default on shared CI runners.
+it("converts and saves 500 markers as segment rows while loading marker choices on demand", { timeout: 15_000 }, async () => {
   const markers = Array.from({ length: 500 }, (_, time) => ({ id: `marker-${time}`, time, title: `곡 ${time + 1}` }));
   await act(async () => render({ ...video, duration: 500, markers }));
   const details = container.querySelector<HTMLDetailsElement>(".youtube-segments")!;
